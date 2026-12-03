@@ -241,7 +241,12 @@ class EngineTests(unittest.TestCase):
         from modshot.core.model import bring_to_front
         p = new_project(None, "", False)
         line = p.lines[0]
-        line.text, line.size_pct, line.color = "████", 0.3, "#FF0000"
+        # An opaque full-width banner covers the centre with any font (Arial Black, for
+        # one, has no block characters, so glyph-based checks fail on Windows).
+        line.text, line.size_pct, line.color, line.cy = "Hi", 0.3, "#FF0000", 0.5
+        fx = line.effects
+        fx.banner_on, fx.banner_color, fx.banner_opacity = True, "#FF0000", 1.0
+        fx.banner_h_pct, fx.banner_w_pct = 0.4, 1.0
         p.logos = [LogoLayer(logo_id="b", anchor="mc", size_pct=0.6, outline_on=False)]
         blue = Image.new("RGBA", (100, 100), (0, 0, 255, 255))
         src = Image.new("RGB", (500, 500), (0, 0, 0))

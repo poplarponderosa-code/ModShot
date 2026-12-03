@@ -6,17 +6,22 @@ if not exist .venv (
 )
 .venv\Scripts\python -m pip install --upgrade pip
 .venv\Scripts\python -m pip install -r requirements-dev.txt
-.venv\Scripts\python -m unittest discover tests || goto :error
+.venv\Scripts\python -m pytest -q tests || goto :error
 .venv\Scripts\pyinstaller --noconfirm ModShot.spec || goto :error
 echo.
 echo Built dist\ModShot\ModShot.exe
 
-set ISCC="%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
-if exist %ISCC% (
+rem Inno Setup can be in Program Files or (per-user install) in your AppData folder.
+set ISCC=
+for %%P in ("%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" "%ProgramFiles%\Inno Setup 6\ISCC.exe" "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe") do (
+    if not defined ISCC if exist %%P set ISCC=%%P
+)
+if defined ISCC (
     %ISCC% installer\ModShot.iss || goto :error
     echo Installer: installer\Output
 ) else (
     echo Inno Setup 6 not found - skipping the installer. Get it from jrsoftware.org/isinfo.php
+    echo Or open installer\ModShot.iss in Inno Setup and choose Build, Compile.
 )
 goto :eof
 :error
