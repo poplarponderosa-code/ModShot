@@ -1,0 +1,122 @@
+# Changelog
+
+## 1.9.0
+Works with Video Thumbnail Overlay 0.3.0.
+- **Shots without a layout file** (the mod's "Save layout file for ModShot" switched off) now show on the YouTube tab, marked "no layout yet". They open with no layers, and **Save layout** creates the file. They also show in the PDX pickers and are no longer flagged as orphans in Screenshot Manager. If the layout file arrives just after the shot and you haven't edited it, ModShot reopens the shot with its layers.
+- **Finished images** (`YTShot_<Name>_<n>_final.png`) are treated as exports of that shot: grouped with it in Screenshot Manager, hidden by "Hide exports", never opened as a shot.
+- **Capture numbers** also count `_final` files and read the mod's pre-0.3.0 record, so numbers are never reused.
+- **First public release on GitHub:** the update check is on and looks at github.com/poplarponderosa-code/ModShot releases.
+
+## 1.8.2
+- **Timestamp zone guide** is now 12% × 12% (bottom-right), matching the shared spec and the mod.
+- **YouTube tab without the mod:** a "New shot from a screenshot…" button turns any screenshot into a shot to edit.
+- **Screenshot Manager:** the game's small `.cid` ID files now go with the picture they belong to (backed up and recycled with it). One whose picture is gone is flagged as orphaned, so "Clean up by rule → Orphaned files" removes it.
+
+## 1.8.1
+- **Fixed:** ModShot could close when moving files to the Recycle Bin. The Windows call now sets up COM on the background thread it runs on.
+- ModShot now writes `crash.log` in its settings folder if it ever closes unexpectedly.
+- YouTube tab: "Project name" instead of "Map name" (also in Send to YouTube).
+- No up and down arrows in the Custom width and height boxes.
+
+## 1.8.0
+Making the tabs work alike.
+- **One Export section everywhere** (PDX Thumbnail, PDX Preview, YouTube): format, a Size dropdown ending in "Custom…", quality under "More options" with "Reset to defaults", then the file name and Export. Each tab keeps its own defaults: 1024 × 1024 JPG under 2 MB; 1920 × 1080 PNG; original size PNG.
+- **One map or asset name field** in a bar above both PDX tabs (shown only on those tabs).
+- **Screenshot Manager:**
+  - The selection bar is gone. The side panel has **Back up** (Selected or All) and **Recycle Bin** (Selected or Clean up by rule). Both switch to "Selected" when you pick files.
+  - **Right-click** any file: Open large preview, Show in Explorer, **Go to PDX Thumbnail**, **Go to PDX Preview** (adds it to the pack), **Send to YouTube…**, Back up, Move to Recycle Bin.
+  - The gallery has a thumbnail size slider (remembered). The detailed list view is unchanged.
+- **Send to YouTube** makes a new capture from any screenshot: `YTShot_<Map>_<n>.png` plus a starting layout with the map name as the title, ready to edit on the YouTube tab. Numbers follow the mod's record in `capture_numbers.json`, so they're never reused.
+- **YouTube tab:** steps now run Shot → Images → Text → Layout and presets, like the PDX tabs. Guides moved to a **Guides** button above the preview.
+
+## 1.7.2
+- **Fixed:** the screenshot gallery on the Thumbnail and Preview tabs showed only a thin strip of each picture and no date.
+- **Tabs renamed** to "PDX Thumbnail" and "PDX Preview" so they aren't confused with the YouTube tab.
+- ModShot **opens on the tab you used last**.
+
+## 1.7.1
+Matches the shared file formats agreed with the Video Thumbnail Overlay mod.
+- **Documents folder:** the default shared data folder now comes from Windows' Documents known folder, the same lookup the mod uses, so it's right when OneDrive or "Move folder" has moved Documents.
+- **Timestamp zone guide (YouTube tab):** now exactly the shared size, bottom-right corner, 10% of the width × 7% of the height, so it lines up with the mod.
+- **Files from a newer version are never changed:** a newer `locations.json` shows a message and ModShot uses its own folder settings without touching the file. A newer layout or preset can't be opened or replaced (newer presets are hidden, with a note saying how many). A settings export from a newer ModShot is refused.
+
+## 1.7.0
+- **Images instead of Logos:** everything placed on a thumbnail is now called an image (logos, badges, arrows…). The shared folder is now `Images\`; an existing `Logos\` folder is renamed automatically (if both exist, both are read). On the Thumbnail tab, step 1 is now "Screenshot" and step 3 "Images".
+- **Delete key:** click a text box or image in the preview and press Delete (or Backspace) to remove it. On the Preview Images tab, shared images and title are hidden on that picture only; captions are deleted.
+- **Undo and redo** on the Thumbnail, Preview Images and YouTube tabs: Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z, or the ↶ ↷ buttons above the preview. About 50 steps per tab. History starts fresh with a new thumbnail, a new screenshot or another capture.
+- **Screenshot Manager:** the storage cards are now toggles. Switch on several types to see them together; "All files" shows everything. The type dropdown follows along.
+- **YouTube tab:** delete a preset (it goes to the Recycle Bin).
+- **Screenshot picker:** keeps your scroll position and selection when the list refreshes, and the Gallery view has a thumbnail size slider (remembered).
+- **Settings:** export everything to one .zip and import it on another PC (profiles, saved images, preferences, and optionally the shared presets and images). Folder locations aren't copied. "Open settings folder" button.
+- **Update check:** checks GitHub for a newer version at most once a day and shows a banner with a download link; "Check for updates now" in Settings. Turned off until a GitHub repository is set in `modshot/core/updates.py`.
+
+## 1.6.0
+- New **YouTube** tab (3rd) for captures from the Video Thumbnail Overlay mod:
+  - Lists complete captures (clean shot + layout file), newest first, and watches the folder while ModShot is open. New captures get a "New shot" badge and the tab shows a count ("YouTube · 2").
+  - Opening a capture places every text and logo layer from its layout with your real Windows fonts. A missing font falls back to Arial Black with a warning naming it.
+  - Edit with the same text and logo controls as the Thumbnail tab (fonts, alignment, line spacing, outline, shadow, banner, rotation, layer order). Arrow keys nudge the layer you clicked (Shift for bigger steps).
+  - Guides: rule of thirds, centre lines, safe margin (adjustable) and YouTube's timestamp zone. Shown only in the preview.
+  - Save layout writes your changes back to the capture's layout file (unknown fields kept). Save as preset and Apply preset use the shared Presets folder. You're asked before leaving a capture with unsaved changes.
+  - Export: Original size (default, no resizing), 1080p, 1440p or 2160p; labelled "(original)" or "upscaled from W×H". PNG by default or JPG. Warns over YouTube's 50 MB limit. Saved as `YouTube_<Map name>`; an existing file is only replaced if you choose Replace.
+- Tab order is now Thumbnail · Preview Images · YouTube · Screenshot Manager.
+- Arrow-key nudging works in every tab's preview.
+
+## 1.5.1
+- The Screenshots tab is now called **Screenshot Manager**.
+- Its Backup and Clean up panel opens wide enough to show everything.
+- Click a column heading (Name, Type, Date, Size, Backed up) to sort; click again to reverse. Sizes and dates sort by their real values.
+
+## 1.5.0
+- New **Screenshots** tab for the whole screenshots folder:
+  - Every file type: Originals, Thumbnails, Previews, YouTube exports, YouTube shots, rough previews, layout files and other files, with a storage summary for each.
+  - Filter by type (or orphaned files) and date, sort by date, name or size, list or gallery view. Double-click for a large preview; "Open in Explorer".
+  - A mod capture (clean shot + layout + rough preview) is one row that expands to its files; acting on the row acts on all of them. Orphans are flagged.
+  - Backup: choose a folder, copy or move, back up selected or all. Already-backed-up files (same name and size) are skipped; a taken name gets a number instead of overwriting.
+  - Clean up: rough previews only, old Originals, old YouTube shots, layout files, orphans, other files, Thumbnails or Previews.
+  - Deleting only ever moves files to the Windows Recycle Bin, after a confirmation listing what goes, with a warning and "Back up first" for files that aren't backed up.
+- Preview Images: a size slider for each logo (applies to every image).
+- Image pickers now also hide YouTube exports and rough previews with "Hide exports", and show a mod capture only once its layout file exists.
+- Settings: optional backup folder.
+
+## 1.4.0
+- New **Preview Images** tab: tick screenshots to build a pack, drag the filmstrip to set the order, crop each image to 16:9, choose which logos and title show on each image (Apply to all / Clear all), and add captions per image. Logos and title come from the Thumbnail tab; dragging them moves them on every image. Exports every image at once as `Preview_<Name>_1`, `_2`… (1920 × 1080 PNG by default; 720p, 1440p, 2160p and JPG available). Numbering continues after existing files; "Replace the existing set" starts again at _1 after a warning listing the files.
+- Text: a 9-point "Quick position" grid (left and right spots also align the text).
+- Fix: rotated text with a banner no longer gets darker where banners overlap. With "Join touching banners" on, all banners of the same colour are drawn as one shape, rotated or not.
+- Removed the Guides switch from the Thumbnail tab (centre guides always appear while dragging).
+
+## 1.3.0
+- Text: several lines per text layer (press Enter), Left / Center / Right alignment, and line spacing. Aligned text stays pinned at its edge when the font changes.
+- Rotation for text and logos: snaps to 5° steps, hold Shift for any angle, "0°" straightens. Selection outlines and dragging follow the rotated shape.
+- Layer order: "Bring to front" and "Send to back" for any text line or logo (logos can now sit behind text).
+- Fonts: each weight of variable fonts (like Bahnschrift) is listed separately; fonts are matched by family and style.
+- Shared folders with the Video Thumbnail Overlay mod: a locations file both apps read and write, a shared data folder (Presets and Logos), "Open logos folder" in Settings, and shared logos in the logo list. Refresh (F5) picks up new logos.
+- Layout and preset files (format version 1) can be read and written, ready for the YouTube tab. Unknown fields from newer versions are kept.
+- A missing logo shows a placeholder with its file name instead of disappearing.
+- Shadows can be offset separately right and down (from layout files).
+- "Manage" button: back to the grey dropdown arrow; removed the white ▾ symbol.
+
+## 1.2.1
+- Fixed the selected tab's name being cut off at both ends.
+- Removed the extra arrow next to "Manage ▾".
+
+## 1.2.0
+- Style profiles: save the current look (logos, text lines, fonts, effects, border) as a named profile and switch between them from the steps panel. Each profile can have its own export folder; otherwise the normal one is used.
+- New text lines fill in with the map or asset name and follow it until you edit them. "Match name" works on any line.
+- Crop to circle: when adding a logo in Settings, cut it to a transparent circle (drag to move, scroll or slide to resize).
+- The font list is now a short, scrollable dropdown instead of filling the screen.
+- The mouse wheel no longer changes sliders, number boxes or dropdowns you scroll past; click one first to use the wheel on it.
+- Folder paths on screen show ~ instead of your Windows user folder.
+- Fresh installs start with text effects, banner and border off (checked by a test).
+
+## 1.1.0
+- The steps panel is now resizable: drag the divider between it and the preview.
+- Chip rows (lines, logos) wrap instead of squeezing the panel.
+- Text: remove any line, including the last one. The font list is now a proper dropdown in alphabetical order, with a separate search box.
+- Banners: set the height (or fit the text) and the width (fit text, custom or full width).
+- Banners: new "Join touching banners" option, so overlapping banners don't get darker and small gaps close up. All banners now sit under all text.
+- Border: rounded corners.
+- Logo: the outline label now just says "Outline".
+- New name field example: "e.g. Lyons Bay or Cheeky Benches".
+
+## 1.0.0
+- First release: Thumbnail tab with image picker, crop, logos, text, border and Paradox-ready export.

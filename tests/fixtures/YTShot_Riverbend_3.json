@@ -1,0 +1,52 @@
+{
+  "format_version": 1,
+  "created_by": "Video Thumbnail Overlay 0.1.0",
+  "map_name": "Riverbend",
+  "image": { "file": "YTShot_Riverbend_3.png", "width": 2560, "height": 1440 },
+  "preset": "Bold title left",
+  "guides": { "thirds": true, "centre": false, "safe_margin": true, "safe_margin_pct": 5, "timestamp_zone": true },
+  "layers": [
+    {
+      "type": "text",
+      "id": "title",
+      "text": "Riverbend",
+      "follow_name": true,
+      "font_family": "Bebas Neue",
+      "font_style": "Regular",
+      "size": 0.2,
+      "color": "#FFFFFF",
+      "align": "left",
+      "line_spacing": 1.0,
+      "x": 0.06,
+      "y": 0.3,
+      "rotation": -5,
+      "outline": { "enabled": true, "color": "#000000", "width": 0.006 },
+      "shadow": { "enabled": true, "color": "#000000", "opacity": 0.6, "offset_x": 0.004, "offset_y": 0.006, "blur": 0.008 }
+    },
+    {
+      "type": "text",
+      "id": "subtitle",
+      "text": "Episode 4\nThe new harbour",
+      "font_family": "Segoe UI",
+      "font_style": "Bold",
+      "size": 0.07,
+      "color": "#FFD23F",
+      "align": "left",
+      "line_spacing": 1.1,
+      "x": 0.06,
+      "y": 0.55,
+      "rotation": 0,
+      "outline": { "enabled": true, "color": "#000000", "width": 0.004 }
+    },
+    {
+      "type": "image",
+      "id": "logo",
+      "file": "channel-logo.png",
+      "x": 0.9,
+      "y": 0.16,
+      "width": 0.12,
+      "rotation": 0,
+      "outline": { "enabled": true, "color": "#FFFFFF", "width": 0.006 }
+    }
+  ]
+}
