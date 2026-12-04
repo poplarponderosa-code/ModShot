@@ -1,0 +1,134 @@
+# ModShot 2.0 — Spec
+
+Dec 3, 2026 · @James
+
+## Overview
+
+ModShot 2.0 is a fresh start built around **what you're making** rather than separate tools. One editor with three modes replaces the four 1.x tabs and their duplicated controls.
+
+- **Mod:** one project per map or asset. The PDX thumbnail and preview images are made together.
+- **YouTube:** a standalone YouTube thumbnail, in its own session.
+- **Library:** the game's Screenshots folder, where shots are found and opened in the right mode.
+
+Principles:
+
+- **Fresh start:** no migration of 1.x presets or settings.
+- **The format decides:** size, file type and aspect come from what you're exporting; anything else sits under an "Advanced" fold.
+- **No name or handle** in the code or UI, apart from the GitHub repo used by the update check.
+- **Keeps from 1.9:** rendering, fonts and font fallback, export encoding, Recycle Bin, update check, safe file writes.
+
+## Brand kit
+
+**Global defaults** (set once, in first-run setup and Settings):
+
+- Logo, with a white outline by default
+- Body font
+- Caption style
+- Usual colours
+
+**Per mod:**
+
+- Name
+- Title font (picked fresh for each map or asset)
+- Optional accent colour
+
+**Two text styles:**
+
+- **Title style:** the map or asset name on the thumbnail, the branded preview and the YouTube image.
+- **Body style:** captions and small text, in a readable standard font.
+
+## Mod mode
+
+Start with **New Mod** and a **Map / Asset** switch. The switch only changes defaults; assets need no special tools.
+
+**Thumbnail:** 1:1, made in the same session as the previews.
+
+**Previews:**
+
+- A 16:9 filmstrip of up to 10 images. A "+" slot adds one and disappears at 10 (see open questions).
+- Drag to reorder. The first image is the hero.
+- Each preview is **Branded**, **Caption** or **Plain**.
+  - Default: the first image is Branded (the thumbnail layout reworked for 16:9) and the rest are Plain.
+  - One control applies branding to all, for creators who brand every image.
+- Caption styles: a strip along the bottom, or text over the image. The style is set once per set.
+
+**Where it appears** (maps only): shows the hero preview on the PDX Mods page, in the new-game menu with the UI over it, and on the first loading screen blurred behind the UI. Asset previews only appear on PDX Mods, so they skip this. It needs example screenshots of each place.
+
+## YouTube mode
+
+- Starts from the global brand kit, with no map or asset setup.
+- Optional **Use title style from…** dropdown borrows a mod's name and title font.
+- Export defaults carry over from 1.9: PNG (JPG optional), original capture resolution, optional 1080p / 1440p / 2160p, 16:9, and a warning when the file is too big for a desktop upload.
+- Shows the timestamp zone (bottom-right, 12% × 12%).
+
+## Library
+
+- Reads the game's Screenshots folder and sorts shots by format from their `Shot_Thumb_`, `Shot_Preview_` and `Shot_YouTube_` names (older `YTShot_` shots count as YouTube). Other screenshots show as ordinary shots, and exports show under a filter.
+- An **Import** button brings in any other image (e.g. Map Thumbnail Generator output).
+- Opening a shot launches the right mode with its layout applied. The crop stays adjustable, because the full 16:9 frame is always saved.
+- Shots are **marked as used** after export instead of being deleted.
+
+## Ease of use
+
+**Top priorities:** format-driven export, real-size preview, automatic file names.
+
+- **Format-driven export:** the format sets size, file type and aspect. Anything else is under an "Advanced" fold.
+- **Style presets** (e.g. Clean, Banner, Framed) replace the separate banner and border controls. Each can be adjusted after picking.
+- **Automatic file names:** `Thumbnail_<Name>.png` and `Preview_<Name>_01.jpg` to `_10` in the Screenshots folder; `YouTube_<Name>.png` in the YouTube folder. **Open folder** after export. No save dialogs; exporting again replaces the file and sends the old one to the Recycle Bin.
+- **Autosave everything.** No Save button.
+- **Edit on the canvas:** drag the logo and text, snapping to guides and safe zones.
+- **Real-size preview:** the thumbnail at the size it appears in the PDX Mods grid or YouTube search.
+- **Checks before export** against each site's upload requirements.
+- **First-run setup:** logo, body font, folders.
+- **Onboarding:** a skippable 3–4 step tutorial using a built-in sample image, replayable from Help.
+
+## Shared with Photo Mode Overlay
+
+- **Same file names:** `Shot_<Format>_<Name>_<YYYY-MM-DD>_<HHMMSS>` and a versioned layout file (`format_version` 2). An older app shows "update needed" and leaves the file alone.
+- **Shared folder** for presets and settings, with **Back up / Restore** as a single file.
+- **Same terms** in both tools: Mod, Thumb, Preview, YouTube.
+- **Either can be built first**, as long as both follow the shared formats and each works on its own.
+- Kept from 1.x: `locations.json`, safe writes (.tmp then rename), unknown fields kept on re-save, Windows' Documents known folder.
+- **Retired:** `capture_numbers.json`. New shots are named by date and time, so there are no capture numbers to track.
+- **Presets carry a format:** Photo Mode Overlay keeps separate text and images for each format and saves one preset per format, with `format` set to `"thumb"`, `"preview"` or `"youtube"`. ModShot lists the presets that match the shot's format first. A preset without `format` works for any format. Presets ModShot saves include `format` when it's known.
+
+## Build plan
+
+1. **Phase 1 — Brand kit and Mod mode:** first-run setup, brand kit, New Mod, thumbnail and previews, style presets, automatic names, autosave, format-driven export.
+2. **Phase 2 — Library:** reading the Screenshots folder, Import, opening shots in the right mode, marking shots as used, plus whichever Screenshot Manager tools stay.
+3. **Phase 3 — YouTube mode and shared formats:** YouTube mode, "Use title style from…", `Shot_` names, layout `format_version` 2, the Photo Mode Overlay folders, Back up / Restore.
+4. **Phase 4 — Polish:** real-size preview, "where it appears", export checks, onboarding.
+
+Each phase ends with a build to try on Windows before the next starts.
+
+## Open questions
+
+**To decide**
+
+- [x] **Replacing files:** exporting again replaces the same file name. The old file goes to the Recycle Bin, and a short message that fades says it was replaced and can be restored from the Recycle Bin.
+- [x] **Library tools:** backup and Move to Recycle Bin stay, in one side panel. "Clean up by rule" is replaced by filters (Used, Older than 30 days, Not a shot). Library shows exports too (a filter hides them) and can back them up and recycle them.
+- [x] **"Marked as used":** a small list of file names in ModShot's own settings folder. Each Library scan removes names whose screenshot is gone, so it cleans itself up. Screenshots are never changed.
+- [x] **Who saves the layout:** ModShot saves your edits back into the shot's own `.json` (keeping unknown fields), so edits stay with the shot. The mod only writes that file once, at capture.
+- [x] **Where exports go:** no per-mod folders. PDX thumbnail and previews go to the CS2 Screenshots folder as `Thumbnail_<Name>.png` and `Preview_<Name>_01.jpg` to `_10`, ready to pick when publishing in the editor. YouTube thumbnails go to a folder set in Settings, as `YouTube_<Name>.png`.
+- [x] **Update banner:** the 2.0 release notes say "2.0 starts fresh: presets and settings from 1.x don't carry over."
+- [x] **Old files:** existing `YTShot_` shots stay readable as format-1 layouts in both apps (shared doc).
+- [x] **New names and format:** new captures are `Shot_<Format>_<Name>_<YYYY-MM-DD>_<HHMMSS>` with layout `format_version` 2, from both PMO and ModShot (shared doc).
+- [x] **Shared folders:** renamed to Photo Mode Overlay. ModShot looks in `ModsData\Photo Mode Overlay\` first, falls back to the old folder, and creates the new one if neither exists.
+- [x] **Backup:** each app backs up only its own settings; either can restore the shared Presets and Images.
+- [x] **Release order:** Photo Mode Overlay 2.0 and ModShot 2.0 launch together, so there's no ModShot 1.9.1.
+
+**To look up**
+
+- [x] **Paradox Mods (CS2 wiki, publishing guide):** thumbnail 512×512 to 1024×1024, 1:1, JPG recommended, **2 MB max**. Up to **10 screenshots**, JPG recommended, **2 MB max each**, no set size. The page has no separate rules for maps.
+- [x] **YouTube (official Help page):** recommended 3840×2160, minimum 640 wide, 16:9, JPG or PNG, **50 MB max**. Some guides still say 2 MB when uploading from a phone.
+- [x] **Display sizes, for the real-size preview:** YouTube search on desktop is about 360×202, the home feed about 320×180, suggested videos about 168×94 (third-party measurements; YouTube publishes none). Paradox Mods publishes no grid size: measure it on the site and make the preview size adjustable.
+- [x] **File type defaults:** the PDX thumbnail exports as **PNG** by default (it scales better, and a 1024×1024 PNG usually stays under 2 MB). Previews export as **JPG** by default, with automatic quality to stay under 2 MB. Both have a PNG/JPG toggle. If a PNG would go over 2 MB, the pre-export check says so and offers JPG.
+
+**Waiting on**
+
+- [ ] Example screenshots of the new-game menu and the first loading screen, for "where it appears".
+- [ ] Website page (later).
+
+**Shelved**
+
+- Auto-grouping shots by an "active mod" set in the game.
