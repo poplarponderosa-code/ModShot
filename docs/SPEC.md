@@ -52,7 +52,7 @@ Start with **New Mod** and a **Map / Asset** switch. The switch only changes def
   - One control applies branding to all, for creators who brand every image.
 - Caption styles: a strip along the bottom, or text over the image. The style is set once per set.
 
-**Where it appears** (maps only): shows the hero preview on the PDX Mods page, in the new-game menu with the UI over it, and on the first loading screen blurred behind the UI. Asset previews only appear on PDX Mods, so they skip this. It needs example screenshots of each place.
+**Where it appears** (maps only): two guide overlays, drawn at the exact sizes in the shared formats doc. Thumb: the PDX Mods badge zone (bottom-right, 20% × 20% of the crop), on by default. Preview, maps only: the loading screen zones (game logo at x 41–59%, y 9–80%; tip box at x 30–70%, y 82–96%) over a heavily blurred copy of the image, off by default. The preview also shows in full on the PDX Mods page, Select Map and Map Options (smallest about 684 px wide at 1080p), so those need no overlay. Assets skip the loading screen.
 
 ## YouTube mode
 
@@ -126,7 +126,7 @@ Each phase ends with a build to try on Windows before the next starts.
 
 **Waiting on**
 
-- [ ] Example screenshots of the new-game menu and the first loading screen, for "where it appears".
+- [x] Example screenshots for "where it appears": received; now the PDX badge and loading screen overlays (shared formats doc).
 - [ ] Website page (later).
 
 **Shelved**
