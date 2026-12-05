@@ -59,7 +59,7 @@ Start with **New Mod** and a **Map / Asset** switch. The switch only changes def
 - Starts from the global brand kit, with no map or asset setup.
 - Optional **Use title style from…** dropdown borrows a mod's name and title font.
 - Export defaults carry over from 1.9: PNG (JPG optional), original capture resolution, optional 1080p / 1440p / 2160p, 16:9, and a warning when the file is too big for a desktop upload.
-- Shows the timestamp zone (bottom-right, 12% × 12%).
+- Shows the timestamp zone (bottom-right, 12% × 12%), drawn like Photo Mode Overlay's: a solid red (#FF0000) rounded rectangle filling the zone, corners about 22% of its height, with "00:00" in bold white. The overlay toggle for logo and text is labelled "Text and images", as in PMO. ModShot doesn't write empty text layers to a layout file, matching PMO.
 
 ## Library
 
@@ -98,6 +98,14 @@ Start with **New Mod** and a **Map / Asset** switch. The switch only changes def
 2. **Phase 2 — Library:** reading the Screenshots folder, Import, opening shots in the right mode, marking shots as used, plus whichever Screenshot Manager tools stay.
 3. **Phase 3 — YouTube mode and shared formats:** YouTube mode, "Use title style from…", `Shot_` names, layout `format_version` 2, the Photo Mode Overlay folders, Back up / Restore.
 4. **Phase 4 — Polish:** real-size preview, "where it appears", export checks, onboarding.
+
+**Phase 1 details (decided)**
+
+- **Mod projects:** one file per mod in `%APPDATA%\ModShot\Projects\`, autosaved. It holds the name, title font, accent colour, the thumbnail's shot, crop and layout, and the preview shots with their order and styles. The start screen lists recent mods to reopen.
+- **Temporary screenshot picker:** until Library arrives in Phase 2, Mod mode picks shots from the Screenshots folder, newest first, with thumbnails. Library replaces it.
+- **Style presets:** **Clean** (logo with white outline; title with outline and soft shadow), **Banner** (title on a semi-transparent band across the image, plus the logo) and **Framed** (Clean plus a thin border). Each can be adjusted after picking.
+- **Start from scratch:** a button that starts a new style from a blank base (no effects) instead of a preset, which can then be saved as the user's own preset.
+- **Who builds:** Claude Code, working in the ModShot repo on the `v2` branch, following `CLAUDE.md` and `docs/`.
 
 Each phase ends with a build to try on Windows before the next starts.
 
