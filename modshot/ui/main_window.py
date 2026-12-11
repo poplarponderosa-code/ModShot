@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QByteArray, QThreadPool, QTimer, QUrl
+from PySide6.QtCore import QByteArray, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton, QStackedWidget,
                                QVBoxLayout, QWidget)
@@ -14,7 +14,7 @@ from ..core import updates
 from .context import AppContext
 from .settings_dialog import SettingsDialog
 from .widgets import icon_button, label
-from .workers import Job
+from .workers import run_job
 
 
 class UpdateBanner(QFrame):
@@ -75,6 +75,8 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         outer.addWidget(self.stack, 1)
         self.setCentralWidget(central)
+        from .toast import Toast
+        self.toast = Toast(central)
 
         self.build_screens()
         QTimer.singleShot(1500, self._check_updates)
@@ -103,9 +105,27 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(APP_NAME)
 
     def open_export(self):
-        from PySide6.QtWidgets import QMessageBox
+        from .dialogs import open_folder
+        from .export_sheet import ExportDialog
+        mod = self.editor.mod
+        if mod is None:
+            return
         self.editor.flush()
-        QMessageBox.information(self, APP_NAME, "Export arrives in the next build step.")
+        dlg = ExportDialog(self.ctx, mod, self.editor.picture_edited, self)
+        if not dlg.exec() or not dlg.result_info:
+            return
+        written, recycled = dlg.result_info
+        text = f"Exported {len(written)} image{'s' if len(written) != 1 else ''}."
+        if recycled:
+            text += (f" {len(recycled)} old file{'s' if len(recycled) != 1 else ''} replaced: "
+                     f"{'it' if len(recycled) == 1 else 'they'} can be restored from the Recycle Bin.")
+        folder = self.ctx.screenshots_dir
+        self.toast.show_message(text, "Open folder", lambda: open_folder(folder))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if self.toast.isVisible():
+            self.toast.place()
 
     def open_settings(self):
         SettingsDialog(self.ctx, self).exec()
@@ -113,9 +133,7 @@ class MainWindow(QMainWindow):
     # -- updates --------------------------------------------------------------
     def _check_updates(self):
         s = self.ctx.settings
-        job = Job(updates.check, False, s.last_update_check)
-        job.signals.done.connect(self._update_result)
-        QThreadPool.globalInstance().start(job)
+        run_job(updates.check, False, s.last_update_check, done=self._update_result)
 
     def _update_result(self, res: dict):
         if res.get("checked") and not res.get("error"):

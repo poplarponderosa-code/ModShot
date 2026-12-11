@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QThreadPool
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QListView, QListWidget, QListWidgetItem,
                                QPushButton, QVBoxLayout)
@@ -13,7 +13,7 @@ from ..core import files
 from ..core.settings import cache_dir
 from .context import AppContext
 from .widgets import SliderRow, label, pil_to_pixmap
-from .workers import Job, gallery_thumb
+from .workers import gallery_thumb, run_job
 
 SHOT_EXTS = {".png", ".jpg", ".jpeg"}
 
@@ -78,9 +78,7 @@ class ShotPicker(QDialog):
             it.setSizeHint(self.list.gridSize())
             self.list.addItem(it)
             self._items[str(e.path)] = it
-            job = Job(gallery_thumb, str(e.path), e.created, 240, cache_dir())
-            job.signals.done.connect(self._thumb)
-            QThreadPool.globalInstance().start(job)
+            run_job(gallery_thumb, str(e.path), e.created, 240, cache_dir(), done=self._thumb)
         if not entries:
             self.list.addItem(QListWidgetItem("No screenshots found yet."))
 

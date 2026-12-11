@@ -5,7 +5,7 @@ import hashlib
 from pathlib import Path
 
 from PIL import Image, ImageOps
-from PySide6.QtCore import QObject, QRunnable, Signal
+from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 
 from ..core.fonts import FontResolver, scan_fonts
 from ..core.render import make_proxy
@@ -35,6 +35,39 @@ class Job(QRunnable):
             self.signals.failed.emit(f"{type(exc).__name__}: {exc}")
             return
         self.signals.done.emit(result)
+
+
+_ALIVE: set = set()
+
+
+class _Relay(QObject):
+    """Receives a job's result on the UI thread and calls the callbacks. Signals
+    connected straight to lambdas can be lost, so callbacks always go through a
+    bound slot on an object kept alive until the job reports back."""
+
+    def __init__(self, done, failed):
+        super().__init__()
+        self._done_cb, self._failed_cb = done, failed
+
+    def on_done(self, result):
+        _ALIVE.discard(self)
+        if self._done_cb:
+            self._done_cb(result)
+
+    def on_failed(self, msg):
+        _ALIVE.discard(self)
+        if self._failed_cb:
+            self._failed_cb(msg)
+
+
+def run_job(fn, *args, done=None, failed=None) -> None:
+    """Run fn(*args) on a worker thread; done(result) or failed(message) runs on the UI thread."""
+    job = Job(fn, *args)
+    relay = _Relay(done, failed)
+    _ALIVE.add(relay)
+    job.signals.done.connect(relay.on_done)
+    job.signals.failed.connect(relay.on_failed)
+    QThreadPool.globalInstance().start(job)
 
 
 # -- job functions (run off the UI thread) -----------------------------------

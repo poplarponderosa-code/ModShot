@@ -7,7 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PIL import Image
-from PySide6.QtCore import Qt, QThreadPool, QTimer, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton,
                                QScrollArea, QToolButton, QVBoxLayout, QWidget)
@@ -26,7 +26,7 @@ from .panels import (ImageSection, LayersSection, PictureSection, PreviewSection
                      new_image_layer, new_text_layer)
 from .shot_picker import pick_shot
 from .widgets import ColorButton, FontCombo, Segmented, UndoBar, label, pil_to_qimage
-from .workers import Job, load_source
+from .workers import load_source, run_job
 
 TILE = 150          # filmstrip tile width in px
 
@@ -539,10 +539,8 @@ class ModEditor(QWidget):
 
     def _load_source(self, path: str):
         self._loading_paths.add(path)
-        job = Job(_load_proxies, path)
-        job.signals.done.connect(self._source_loaded)
-        job.signals.failed.connect(lambda msg, p=path: self._source_failed(p, msg))
-        QThreadPool.globalInstance().start(job)
+        run_job(_load_proxies, path, done=self._source_loaded,
+                failed=lambda msg, p=path: self._source_failed(p, msg))
 
     def _source_loaded(self, res):
         path, proxy, small = res

@@ -1,7 +1,7 @@
 """Settings: brand kit, folders, appearance and updates."""
 from __future__ import annotations
 
-from PySide6.QtCore import QThreadPool, Qt, QUrl
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QPushButton, QScrollArea, QTabWidget, QVBoxLayout,
                                QWidget)
@@ -13,7 +13,7 @@ from .context import AppContext
 from .dialogs import FolderRow, open_folder
 from .first_run import save_folders
 from .widgets import Segmented, hline, label
-from .workers import Job
+from .workers import run_job
 
 
 def _scroll(inner: QWidget) -> QScrollArea:
@@ -102,6 +102,8 @@ class SettingsDialog(QDialog):
         ul.addWidget(self.update_note)
         self.update_link = QPushButton("Open the download page")
         self.update_link.setVisible(False)
+        self._update_url = ""
+        self.update_link.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(self._update_url)))
         ul.addWidget(self.update_link, 0, Qt.AlignLeft)
         ul.addStretch(1)
         tabs.addTab(inner, "Updates")
@@ -125,10 +127,7 @@ class SettingsDialog(QDialog):
     def _check(self):
         self.check.setEnabled(False)
         self.update_note.setText("Checking…")
-        job = Job(updates.check, True)
-        job.signals.done.connect(self._checked)
-        job.signals.failed.connect(lambda msg: self._checked({"error": msg}))
-        QThreadPool.globalInstance().start(job)
+        run_job(updates.check, True, done=self._checked, failed=lambda msg: self._checked({"error": msg}))
 
     def _checked(self, res: dict):
         self.check.setEnabled(True)
@@ -136,13 +135,8 @@ class SettingsDialog(QDialog):
             self.update_note.setText("Couldn't reach GitHub. Check your connection and try again.")
         elif res.get("newer"):
             self.update_note.setText(f"ModShot {res['version']} is available.")
-            url = res.get("url", "")
+            self._update_url = res.get("url", "")
             self.update_link.setVisible(True)
-            try:
-                self.update_link.clicked.disconnect()
-            except (RuntimeError, TypeError):
-                pass
-            self.update_link.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(url)))
         else:
             self.update_note.setText("You have the latest version.")
         import time

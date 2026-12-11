@@ -521,3 +521,76 @@ def test_changing_the_accent_recolours_boxes_and_frame():
     assert m.thumb_layout.border.color == "#F5D76E" and m.branded.layers[0].banner.color == "#F5D76E"
     styles.change_accent(b, m, "")                            # cleared: back to the first usual colour
     assert m.thumb_layout.layers[0].banner.color == "#1B1D21" and m.accent == ""
+
+
+# ---------------------------------------------------------------------------
+# Export
+# ---------------------------------------------------------------------------
+
+def _export_mod(tmp_path, n_previews=2):
+    shot = tmp_path / "shot.png"
+    Image.new("RGB", (2560, 1440), (40, 120, 60)).save(shot)
+    m = mod()
+    m.thumb.shot = str(shot)
+    for _ in range(n_previews):
+        m.add_preview(str(shot))
+    return m
+
+
+def test_build_exports_uses_the_format_sizes_and_types(tmp_path, fonts):
+    from modshot.core import exporting
+    m = _export_mod(tmp_path)
+    m.previews[1].kind, m.previews[1].caption = "caption", "Harbour"
+    plan = exporting.plan_for(m, tmp_path, thumb=True, previews=True)
+    items = exporting.build_exports(m, brand(), ctx(fonts, name=m.name), plan, lambda p: Image.open(p))
+    assert [i.path.name for i in items] == ["Thumbnail_Pine Harbour.png", "Preview_Pine Harbour_01.jpg",
+                                            "Preview_Pine Harbour_02.jpg"]
+    import io
+    thumb = Image.open(io.BytesIO(items[0].data.data))
+    assert thumb.size == (1024, 1024) and thumb.format == "PNG"
+    prev = Image.open(io.BytesIO(items[1].data.data))
+    assert prev.size == (1920, 1080) and prev.format == "JPEG"
+    assert all(i.data.size <= 2 * 1024 * 1024 for i in items[1:])
+    m.export.preview_w = m.export.preview_h = 0                       # original size
+    assert exporting.preview_size(m.export, 2560, 1440, m.previews[0].crop) == (2560, 1440)
+
+
+def test_write_exports_recycles_only_this_mods_files_first(tmp_path, fonts):
+    from modshot.core import exporting
+    m = _export_mod(tmp_path, 1)
+    for n in ["Thumbnail_Pine Harbour.jpg", "Preview_Pine Harbour_01.jpg", "Preview_Pine Harbour_02.jpg",
+              "Preview_Pine Harbour Extra_01.jpg"]:
+        (tmp_path / n).write_bytes(b"old")
+    plan = exporting.plan_for(m, tmp_path, thumb=True, previews=True)
+    items = exporting.build_exports(m, brand(), ctx(fonts, name=m.name), plan, lambda p: Image.open(p))
+    binned = []
+
+    def fake_bin(paths):
+        for p in paths:
+            binned.append(p.name)
+            p.rename(tmp_path / (p.name + ".binned"))
+    written, recycled = exporting.write_exports(items, plan, m.name, fake_bin)
+    assert sorted(binned) == ["Preview_Pine Harbour_01.jpg", "Preview_Pine Harbour_02.jpg",
+                              "Thumbnail_Pine Harbour.jpg"]
+    assert (tmp_path / "Preview_Pine Harbour Extra_01.jpg").read_bytes() == b"old"
+    assert (tmp_path / "Thumbnail_Pine Harbour.png").stat().st_size > 1000
+    assert (tmp_path / "Preview_Pine Harbour_01.jpg").read_bytes() != b"old"
+    assert not list(tmp_path.glob("*.tmp"))
+    # a recycle list with someone else's file is refused before anything happens
+    plan.recycle.append(tmp_path / "Preview_Pine Harbour Extra_01.jpg")
+    with pytest.raises(exporting.ExportError):
+        exporting.write_exports(items, plan, m.name, fake_bin)
+
+
+def test_failed_recycle_writes_nothing(tmp_path, fonts):
+    from modshot.core import exporting, recycle
+    m = _export_mod(tmp_path, 0)
+    (tmp_path / "Thumbnail_Pine Harbour.png").write_bytes(b"old")
+    plan = exporting.plan_for(m, tmp_path, thumb=True, previews=False)
+    items = exporting.build_exports(m, brand(), ctx(fonts, name=m.name), plan, lambda p: Image.open(p))
+
+    def broken_bin(paths):
+        raise recycle.RecycleError("No Recycle Bin.")
+    with pytest.raises(exporting.ExportError):
+        exporting.write_exports(items, plan, m.name, broken_bin)
+    assert (tmp_path / "Thumbnail_Pine Harbour.png").read_bytes() == b"old"

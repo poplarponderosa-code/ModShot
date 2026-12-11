@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QThreadPool, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox,
                                QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
@@ -14,7 +14,7 @@ from ..core.model import ModProject
 from ..core.settings import cache_dir
 from .context import AppContext
 from .widgets import FontCombo, Segmented, label, pil_to_pixmap
-from .workers import Job, gallery_thumb
+from .workers import gallery_thumb, run_job
 
 NAME_PLACEHOLDER = "e.g. Pine Harbour or Garden Benches"
 
@@ -188,9 +188,8 @@ class StartScreen(QWidget):
                     mtime = os.path.getmtime(r.thumb_shot)
                 except OSError:
                     continue
-                job = Job(gallery_thumb, r.thumb_shot, mtime, 240, cache_dir())
-                job.signals.done.connect(lambda res, key=str(r.path): self._thumb(key, res))
-                QThreadPool.globalInstance().start(job)
+                run_job(gallery_thumb, r.thumb_shot, mtime, 240, cache_dir(),
+                        done=lambda res, key=str(r.path): self._thumb(key, res))
         self.list_layout.addStretch(1)
 
     def _thumb(self, key, res):
