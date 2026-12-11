@@ -81,12 +81,16 @@ class MainWindow(QMainWindow):
 
     # -- screens ----------------------------------------------------------------
     def build_screens(self):
-        placeholder = QWidget()
-        lay = QVBoxLayout(placeholder)
-        lay.addStretch(1)
-        lay.addWidget(label("The start screen arrives in the next build step.", muted=True))
-        lay.addStretch(1)
-        self.stack.addWidget(placeholder)
+        from .start_screen import StartScreen
+        self.start = StartScreen(self.ctx)
+        self.start.openProject.connect(self.open_project)
+        self.stack.addWidget(self.start)
+
+    def open_project(self, mod):
+        from PySide6.QtWidgets import QMessageBox
+        QMessageBox.information(self, APP_NAME, f"“{mod.name}” is saved. The Mod editor arrives in the next "
+                                                f"build step.")
+        self.start.refresh()
 
     def open_settings(self):
         SettingsDialog(self.ctx, self).exec()

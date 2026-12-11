@@ -496,3 +496,14 @@ def test_settings_start_fresh_and_keep_unknown_fields(tmp_path, monkeypatch):
     assert Settings.path().name == "settings-2.json"
     assert json.loads(old.read_text())["source_dir"] == "C:/old"              # 1.x file untouched
     assert not list(tmp_path.rglob("*.tmp"))
+
+
+def test_edited_ago():
+    from modshot.core.files import ago
+    now = 1_800_000_000.0
+    assert ago(now - 5, now) == "just now"
+    assert ago(now - 300, now) == "5 min ago"
+    assert ago(now - 2 * 3600, now) == "2 h ago"
+    assert ago(now - 30 * 3600, now) == "yesterday"
+    assert "," not in ago(now - 5 * 24 * 3600, now)
+    assert ago(now - 400 * 24 * 3600, now).endswith(", 2025")

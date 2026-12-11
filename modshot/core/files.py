@@ -131,3 +131,21 @@ def display_path(path: str | Path) -> str:
 def expand_path(text: str) -> str:
     """Undo display_path: ~ and %VARIABLES% become a full path."""
     return os.path.expandvars(os.path.expanduser(text.strip())) if text else ""
+
+
+def ago(when: float, now: float | None = None) -> str:
+    """'just now', '5 min ago', '2 h ago', 'yesterday' or a date like 'Dec 3'."""
+    import time
+    now = now or time.time()
+    s = max(0.0, now - when)
+    if s < 60:
+        return "just now"
+    if s < 3600:
+        return f"{int(s // 60)} min ago"
+    if s < 24 * 3600:
+        return f"{int(s // 3600)} h ago"
+    if s < 48 * 3600:
+        return "yesterday"
+    t = time.localtime(when)
+    label = time.strftime("%b ", t) + str(t.tm_mday)
+    return label if t.tm_year == time.localtime(now).tm_year else f"{label}, {t.tm_year}"
