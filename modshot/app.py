@@ -4,18 +4,22 @@ from __future__ import annotations
 import faulthandler
 import sys
 import traceback
+from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
 
 from . import APP_NAME, VERSION
 from .core import locations
-from .core.settings import Settings, app_data_dir
-from .ui import theme
-from .ui.dialogs import FirstRunDialog
-from .ui.main_window import MainWindow
+from .core.fonts import FontResolver, scan_fonts
+from .core.settings import Settings, app_data_dir, cache_dir
 from .resources import icon_path
+from .ui import theme
+from .ui.context import AppContext
+from .ui.first_run import FirstRunWizard, FoldersDialog
+from .ui.main_window import MainWindow
+from .ui.widgets import WheelGuard, set_usual_colours
 
 
 def _excepthook(exc_type, exc, tb):
@@ -42,6 +46,42 @@ def _start_crash_log():
         pass
 
 
+def _load_fonts(app: QApplication) -> FontResolver:
+    """Font scan (cached after the first run, when it can take a few seconds)."""
+    note = QLabel("  Getting your fonts ready…  ")
+    note.setWindowFlags(Qt.SplashScreen | Qt.FramelessWindowHint)
+    note.setStyleSheet("font-size: 12pt; padding: 24px;")
+    note.show()
+    app.processEvents()
+    try:
+        return FontResolver(scan_fonts(cache_dir() / "fonts.json"))
+    finally:
+        note.close()
+
+
+def _resolve_folders(ctx: AppContext) -> bool:
+    """Folders from the shared locations file win over ModShot's own settings."""
+    s = ctx.settings
+    status, shared = locations.locations_status()
+    if status == "too_new":
+        QMessageBox.information(None, APP_NAME, locations.TOO_NEW_MESSAGE)
+    if shared:
+        s.screenshots_dir = shared.get("screenshots_dir") or s.screenshots_dir
+        s.data_dir = shared.get("data_dir") or s.data_dir
+    if not s.first_run_done:
+        return bool(FirstRunWizard(ctx).exec())
+    gone = [p for p in (s.screenshots_dir, s.data_dir) if not p or not Path(p).is_dir()]
+    if gone:
+        reason = "A folder ModShot uses can't be found any more. Please check both folders."
+    elif status in ("missing", "broken") and locations.game_installed():
+        reason = ("ModShot and Photo Mode Overlay share a screenshots folder and a data folder for presets "
+                  "and images. Check both below; either app can change them later.")
+    else:
+        return True
+    FoldersDialog(ctx, reason).exec()
+    return bool(s.screenshots_dir and Path(s.screenshots_dir).is_dir())
+
+
 def main() -> int:
     _start_crash_log()
     if sys.platform == "win32":
@@ -63,37 +103,25 @@ def main() -> int:
 
     settings = Settings.load()
     app.setStyleSheet(theme.stylesheet(theme.palette_for(settings.theme)))
+    guard = WheelGuard(app)
+    app.installEventFilter(guard)
+    ctx = AppContext(settings, _load_fonts(app))
+    set_usual_colours(settings.brand.colors)
 
-    # Folders shared with the Video Thumbnail Overlay mod win over ModShot's own settings.
-    status, shared = locations.locations_status()
-    if status == "too_new":
-        QMessageBox.information(None, APP_NAME, locations.TOO_NEW_MESSAGE)
-    if shared:
-        if shared.get("screenshots_dir"):
-            settings.source_dir = shared["screenshots_dir"]
-            settings.dest_dir = settings.dest_dir or settings.source_dir
-        if shared.get("data_dir"):
-            settings.data_dir = shared["data_dir"]
-        if settings.source_dir and settings.data_dir:
-            settings.first_run_done = True
-    if not settings.first_run_done or not settings.source_dir:
-        dlg = FirstRunDialog(settings)
-        if not dlg.exec():
-            return 0
-        settings.save()
-    elif status in ("missing", "broken") and locations.game_installed():
-        FirstRunDialog(settings, shared_only=True).exec()   # one-time: agree on shared folders
-        settings.save()
+    if not _resolve_folders(ctx):
+        return 0
     if settings.data_dir:
         try:
             locations.ensure_data_dirs(settings.data_dir)
         except OSError:
             pass
+    ctx.reload_images()
+    ctx.save()
 
-    win = MainWindow(settings)
+    win = MainWindow(ctx)
     win.show()
     code = app.exec()
-    settings.save()
+    ctx.save()
     return code
 
 

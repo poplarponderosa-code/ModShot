@@ -606,3 +606,118 @@ class SizePicker(QWidget):
     def _typed(self, _):
         if not self._quiet and self.box.currentData() is None:
             self.changed.emit(*self.value())
+
+
+# ---------------------------------------------------------------------------
+# 2.0: fonts and usual colours
+# ---------------------------------------------------------------------------
+
+def set_usual_colours(colours: list[str]) -> None:
+    """Show the brand kit's usual colours as custom colours in every colour picker."""
+    for i in range(16):
+        c = colours[i] if i < len(colours) else "#FFFFFF"
+        QColorDialog.setCustomColor(i, QColor(c))
+
+
+class FontCombo(QComboBox):
+    """Installed fonts by display name, each shown in its own font. Type to search."""
+    fontChosen = Signal(str, str)      # family, style
+
+    def __init__(self, fonts, accessible_name="Font", parent=None):
+        super().__init__(parent)
+        from PySide6.QtWidgets import QCompleter
+        self.fonts = fonts                   # FontResolver
+        self.setEditable(True)
+        self.setInsertPolicy(QComboBox.NoInsert)
+        self.setMaxVisibleItems(16)
+        self.setAccessibleName(accessible_name)
+        self.setMinimumWidth(200)
+        for key, entry in fonts.fonts.items():
+            self.addItem(key)
+            f = QFont()
+            if len(entry) >= 5:
+                f.setFamily(entry[3])
+                f.setStyleName(entry[4])
+            f.setPointSize(11)
+            self.setItemData(self.count() - 1, f, Qt.FontRole)
+        comp = QCompleter([self.itemText(i) for i in range(self.count())], self)
+        comp.setCaseSensitivity(Qt.CaseInsensitive)
+        comp.setFilterMode(Qt.MatchContains)
+        self.setCompleter(comp)
+        self.activated.connect(self._emit)
+        self.lineEdit().editingFinished.connect(self._typed)
+
+    def _emit(self, *_):
+        key = self.currentText()
+        if key in self.fonts.fonts:
+            from ..core.fonts import split_key
+            self.fontChosen.emit(*split_key(self.fonts.fonts, key))
+
+    def _typed(self):
+        i = self.findText(self.currentText(), Qt.MatchFixedString)
+        if i >= 0:
+            self.setCurrentIndex(i)
+            self._emit()
+
+    def set_font(self, family: str, style: str) -> None:
+        key = self.fonts.lookup(family, style)[0]
+        self.blockSignals(True)
+        i = self.findText(key)
+        if i >= 0:
+            self.setCurrentIndex(i)
+        else:
+            self.setEditText(f"{family} {style}".strip())
+        self.blockSignals(False)
+
+
+class ColourRow(QWidget):
+    """The usual colours: swatches to change, + to add (up to 8), right-click to remove."""
+    changed = Signal(list)
+
+    def __init__(self, colours: list[str], parent=None):
+        super().__init__(parent)
+        self._colours = list(colours)
+        self._lay = QHBoxLayout(self)
+        self._lay.setContentsMargins(0, 0, 0, 0)
+        self._lay.setSpacing(6)
+        self._build()
+
+    def colours(self) -> list[str]:
+        return list(self._colours)
+
+    def _build(self):
+        while self._lay.count():
+            w = self._lay.takeAt(0).widget()
+            if w:
+                w.deleteLater()
+        for i, c in enumerate(self._colours):
+            b = ColorButton(c, f"Usual colour {i + 1}. Right-click to remove.")
+            b.colorChanged.connect(lambda col, k=i: self._set(k, col))
+            b.setContextMenuPolicy(Qt.CustomContextMenu)
+            b.customContextMenuRequested.connect(lambda _p, k=i: self._remove(k))
+            self._lay.addWidget(b)
+        if len(self._colours) < 8:
+            add = QPushButton("+")
+            add.setFixedSize(30, 30)
+            add.setToolTip("Add a usual colour")
+            add.setAccessibleName("Add a usual colour")
+            add.clicked.connect(self._add)
+            self._lay.addWidget(add)
+        self._lay.addStretch(1)
+
+    def _set(self, i, col):
+        self._colours[i] = col
+        self.changed.emit(self.colours())
+
+    def _remove(self, i):
+        if len(self._colours) > 1:
+            del self._colours[i]
+            self._build()
+            self.changed.emit(self.colours())
+
+    def _add(self):
+        c = QColorDialog.getColor(QColor("#FFFFFF"), self.window(), "Add a usual colour")
+        if c.isValid():
+            self._colours.append(c.name().upper())
+            self._build()
+            self.changed.emit(self.colours())
