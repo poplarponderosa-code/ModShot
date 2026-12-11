@@ -1,7 +1,8 @@
-"""The live preview: shows the rendered image and handles dragging.
+"""The editing canvas: shows the rendered picture and handles dragging.
 
-Drag a logo or a text line to move it (with centre snapping); drag anywhere
-else to pan the image inside the crop frame; scroll to zoom.
+Drag text or an image to move it (it snaps to the centre, the guides and the
+margins); drag anywhere else to move the picture inside the crop; scroll to
+zoom. Guides are drawn like Photo Mode Overlay's and never exported.
 """
 from __future__ import annotations
 
@@ -9,20 +10,22 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
-from ..core.layout import TIMESTAMP_ZONE
+from ..core import guides as guide_rules
 from ..core.render import Hit
 
-SNAP = 0.015          # snap distance, as a fraction of the image
-GUIDE = QColor("#ff5ad1")
+SNAP = 0.012          # snap distance, as a fraction of the image
+SNAP_COLOUR = QColor("#ff5ad1")
 
 
-class PreviewCanvas(QWidget):
-    layerMoved = Signal(str, int, float, float)   # kind, index, cx, cy (0..1)
-    panned = Signal(float, float)                 # dx, dy as a fraction of the output size
-    zoomed = Signal(float)                        # multiply zoom by this factor
+class Canvas(QWidget):
+    layerMoved = Signal(str, int, float, float)   # kind, index, x, y (0..1 of the crop)
+    panned = Signal(float, float)                 # dx, dy as a fraction of the crop size
+    zoomed = Signal(float, float, float)          # factor, about x, about y
     dragFinished = Signal()
     renderSizeChanged = Signal(int, int)
-    deleteRequested = Signal(str, int)            # Delete / Backspace on the selected layer
+    selectionChanged = Signal(str, int)           # kind ("" = nothing), index
+    deleteRequested = Signal(str, int)
+    emptyClicked = Signal()                       # clicked with no picture shown
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -30,21 +33,21 @@ class PreviewCanvas(QWidget):
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setMouseTracking(True)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        self.setMinimumSize(320, 320)
+        self.setMinimumSize(320, 240)
         self.setFocusPolicy(Qt.StrongFocus)
-        self.setAccessibleName("Preview. Drag text or images to move them, drag the picture to pan, "
+        self.setAccessibleName("Canvas. Drag text or images to move them, drag the picture to move it, "
                                "scroll to zoom.")
         self._img: QImage | None = None
         self._aspect = 1.0
         self._hits: list[Hit] = []
-        self._drag = None          # ("layer", kind, index, grab_dx, grab_dy) | ("pan", last_pos)
+        self._drag = None
         self._hover: Hit | None = None
-        self._guides = (False, False)
+        self._snapped: tuple[float | None, float | None] = (None, None)
         self._accent = QColor("#5cc496")
         self._message = "Pick a screenshot to start"
-        self.show_guides = True
-        self._layout_guides: dict | None = None   # YouTube tab: thirds, centre, safe margin, timestamp
+        self._guides = dict(guide_rules.DEFAULTS)
         self._selected: tuple[str, int] | None = None
+        self.locked_kinds = {"caption"}            # can be selected but not dragged
 
     # -- state ------------------------------------------------------------
     def set_accent(self, color: str):
@@ -61,21 +64,31 @@ class PreviewCanvas(QWidget):
         self._img = img
         self._hits = hits or []
         if self._selected and not any((h.kind, h.index) == self._selected for h in self._hits):
-            self._selected = None
+            self.select(None)
         self.update()
 
-    def set_layout_guides(self, guides: dict | None):
-        """Composition guides drawn over the preview (never exported)."""
-        self._layout_guides = guides
+    def set_guides(self, guides: dict):
+        self._guides = dict(guides)
         self.update()
 
     def set_message(self, text: str):
         self._message = text
+        self._img = None
+        self._hits = []
         self.update()
+
+    def select(self, sel: tuple[str, int] | None):
+        if sel != self._selected:
+            self._selected = sel
+            self.selectionChanged.emit(*(sel or ("", -1)))
+            self.update()
+
+    def selected(self) -> tuple[str, int] | None:
+        return self._selected
 
     # -- geometry ---------------------------------------------------------
     def image_rect(self) -> QRectF:
-        margin = 28
+        margin = 24
         w = max(10, self.width() - margin * 2)
         h = max(10, self.height() - margin * 2)
         if w / h > self._aspect:
@@ -87,7 +100,7 @@ class PreviewCanvas(QWidget):
     def render_size(self) -> tuple[int, int]:
         r = self.image_rect()
         dpr = self.devicePixelRatioF()
-        return max(64, int(r.width() * dpr)), max(64, int(r.height() * dpr))
+        return max(64, int(r.width() * dpr)), max(36, int(r.height() * dpr))
 
     def _emit_size(self):
         self.renderSizeChanged.emit(*self.render_size())
@@ -101,11 +114,9 @@ class PreviewCanvas(QWidget):
         return (pos.x() - r.x()) / r.width(), (pos.y() - r.y()) / r.height()
 
     def _hit_at(self, x: float, y: float) -> Hit | None:
-        # Logos are drawn on top of text, so test them first; last drawn wins.
-        for kind in ("logo", "text"):
-            for h in reversed(self._hits):
-                if h.kind == kind and h.contains(x, y):
-                    return h
+        for h in reversed(self._hits):          # the last drawn is on top
+            if h.contains(x, y):
+                return h
         return None
 
     # -- painting ---------------------------------------------------------
@@ -116,90 +127,68 @@ class PreviewCanvas(QWidget):
         r = self.image_rect()
         if self._img is None or self._img.isNull():
             p.setPen(QColor("#888888"))
-            p.drawText(self.rect(), Qt.AlignCenter, self._message)
+            p.drawText(self.rect(), Qt.AlignCenter | Qt.TextWordWrap, self._message)
             return
-        # soft shadow
         for i, a in enumerate((26, 18, 10)):
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(0, 0, 0, a))
             g = 4 + i * 4
             p.drawRoundedRect(r.adjusted(-g / 2, -g / 2 + 6, g / 2, g / 2 + 6), 6, 6)
         p.drawImage(r, self._img)
+        p.save()
+        p.setClipRect(r)
+        self._paint_guides(p, r)
+        p.restore()
 
-        # hover / drag outline
         target = None
         if self._drag and self._drag[0] == "layer":
-            target = next((h for h in self._hits if h.kind == self._drag[1] and h.index == self._drag[2]),
-                          None)
+            target = next((h for h in self._hits if (h.kind, h.index) == (self._drag[1], self._drag[2])), None)
         elif self._hover:
             target = self._hover
-        elif self._selected and self.hasFocus():
+        if target is None and self._selected:
             target = next((h for h in self._hits if (h.kind, h.index) == self._selected), None)
         if target:
-            pen = QPen(self._accent, 1.5, Qt.DashLine)
-            p.setPen(pen)
+            solid = self._selected == (target.kind, target.index)
+            p.setPen(QPen(self._accent, 1.5, Qt.SolidLine if solid else Qt.DashLine))
             p.setBrush(Qt.NoBrush)
-            # follows rotated layers
             p.drawPolygon(QPolygonF([QPointF(r.x() + x * r.width(), r.y() + y * r.height())
                                      for x, y in target.corners()]))
-
-        if self._layout_guides:
-            self._paint_layout_guides(p, r)
-
-        # centre guides while snapped
-        if self.show_guides and (self._guides[0] or self._guides[1]):
-            pen = QPen(GUIDE, 1.5, Qt.DashLine)
-            p.setPen(pen)
-            if self._guides[0]:
-                x = r.center().x()
+        sx, sy = self._snapped
+        if sx is not None or sy is not None:
+            p.setPen(QPen(SNAP_COLOUR, 1.5, Qt.DashLine))
+            if sx is not None:
+                x = r.left() + sx * r.width()
                 p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()))
-            if self._guides[1]:
-                y = r.center().y()
+            if sy is not None:
+                y = r.top() + sy * r.height()
                 p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y))
 
-    def _paint_layout_guides(self, p: QPainter, r: QRectF):
-        g = self._layout_guides
-        line = QPen(QColor(255, 255, 255, 150), 1, Qt.DashLine)
+    def _paint_guides(self, p: QPainter, r: QRectF):
+        """Guides and margins, PMO style: 2 px solid lines, not scaled with the image."""
+        g = self._guides
         p.setBrush(Qt.NoBrush)
-        if g.get("thirds"):
-            p.setPen(line)
-            for k in (1, 2):
-                x = r.left() + r.width() * k / 3
-                y = r.top() + r.height() * k / 3
-                p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()))
-                p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y))
-        if g.get("centre"):
-            p.setPen(QPen(QColor(255, 255, 255, 150), 1, Qt.DotLine))
-            c = r.center()
-            p.drawLine(QPointF(c.x(), r.top()), QPointF(c.x(), r.bottom()))
-            p.drawLine(QPointF(r.left(), c.y()), QPointF(r.right(), c.y()))
-        if g.get("safe_margin"):
-            m = max(0.0, min(25.0, float(g.get("safe_margin_pct", 5)))) / 100
-            p.setPen(QPen(QColor(255, 210, 63, 190), 1.2, Qt.DashLine))
-            p.drawRect(r.adjusted(r.width() * m, r.height() * m, -r.width() * m, -r.height() * m))
-        if g.get("timestamp_zone"):
-            # Where YouTube puts the video length badge. Shared spec: bottom-right corner,
-            # TIMESTAMP_ZONE of the image width x height (same size in the mod).
-            zw, zh = r.width() * TIMESTAMP_ZONE[0], r.height() * TIMESTAMP_ZONE[1]
-            zone = QRectF(r.right() - zw, r.bottom() - zh, zw, zh)
-            p.setPen(QPen(QColor(255, 90, 90, 220), 1.2, Qt.DashLine))
-            p.setBrush(QColor(255, 90, 90, 40))
-            p.drawRect(zone)
-            p.setPen(QColor(255, 255, 255, 220))
-            p.drawText(zone, Qt.AlignCenter, "12:34")
-            p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(*guide_rules.LINE_RGBA), guide_rules.LINE_PX))
+        for x0, y0, x1, y1 in guide_rules.lines(g.get("guides")):
+            p.drawLine(QPointF(r.left() + x0 * r.width(), r.top() + y0 * r.height()),
+                       QPointF(r.left() + x1 * r.width(), r.top() + y1 * r.height()))
+        if g.get("margins"):
+            m0, n0, m1, n1 = guide_rules.margin_rect(g.get("margin_pct", 5))
+            half = guide_rules.LINE_PX / 2          # drawn just inside the inset edge
+            p.setPen(QPen(QColor(*guide_rules.MARGIN_RGBA), guide_rules.LINE_PX))
+            p.drawRect(QRectF(r.left() + m0 * r.width() + half, r.top() + n0 * r.height() + half,
+                              (m1 - m0) * r.width() - 2 * half, (n1 - n0) * r.height() - 2 * half))
 
     # -- keyboard ---------------------------------------------------------
     def keyPressEvent(self, e):
-        """Arrow keys nudge the last clicked layer (Shift = bigger steps)."""
+        """Delete removes the selected layer; arrow keys nudge it (Shift = bigger steps)."""
         if e.key() in (Qt.Key_Delete, Qt.Key_Backspace) and self._selected is not None:
             kind, index = self._selected
-            self._selected = None
+            self.select(None)
             self._hover = None
             self.deleteRequested.emit(kind, index)
             return
         steps = {Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, -1), Qt.Key_Down: (0, 1)}
-        if e.key() not in steps or self._selected is None:
+        if e.key() not in steps or self._selected is None or self._selected[0] in self.locked_kinds:
             return super().keyPressEvent(e)
         hit = next((h for h in self._hits if (h.kind, h.index) == self._selected), None)
         if hit is None:
@@ -211,18 +200,25 @@ class PreviewCanvas(QWidget):
 
     # -- mouse ------------------------------------------------------------
     def mousePressEvent(self, e):
-        if e.button() != Qt.LeftButton or self._img is None:
+        if e.button() != Qt.LeftButton:
+            return
+        if self._img is None:
+            self.emptyClicked.emit()
             return
         x, y = self._to_rel(e.position())
         hit = self._hit_at(x, y)
         self.setFocus()
-        self._selected = (hit.kind, hit.index) if hit else None
-        if hit:
+        self.select((hit.kind, hit.index) if hit else None)
+        if hit and hit.kind not in self.locked_kinds:
             self._drag = ("layer", hit.kind, hit.index, x - hit.ax, y - hit.ay)
             self.setCursor(Qt.ClosedHandCursor)
-        else:
+        elif not hit:
             self._drag = ("pan", e.position())
             self.setCursor(Qt.SizeAllCursor)
+
+    def _snap(self, v: float, targets: list[float]) -> float | None:
+        best = min(targets, key=lambda t: abs(t - v), default=None)
+        return best if best is not None and abs(best - v) < SNAP else None
 
     def mouseMoveEvent(self, e):
         x, y = self._to_rel(e.position())
@@ -230,19 +226,22 @@ class PreviewCanvas(QWidget):
             hit = self._hit_at(x, y) if self._img is not None else None
             if hit is not self._hover:
                 self._hover = hit
-                self.setCursor(Qt.OpenHandCursor if hit else Qt.ArrowCursor)
+                movable = hit is not None and hit.kind not in self.locked_kinds
+                self.setCursor(Qt.OpenHandCursor if movable else Qt.ArrowCursor)
                 self.update()
             return
         if self._drag[0] == "layer":
             _, kind, index, gx, gy = self._drag
             cx, cy = x - gx, y - gy
-            snap_x = abs(cx - 0.5) < SNAP
-            snap_y = abs(cy - 0.5) < SNAP
-            if snap_x:
-                cx = 0.5
-            if snap_y:
-                cy = 0.5
-            self._guides = (snap_x, snap_y)
+            xs, ys = guide_rules.snap_targets(self._guides.get("guides"), bool(self._guides.get("margins")),
+                                              self._guides.get("margin_pct", 5))
+            if e.modifiers() & Qt.AltModifier:          # Alt: no snapping
+                sx = sy = None
+            else:
+                sx, sy = self._snap(cx, xs), self._snap(cy, ys)
+            cx = sx if sx is not None else cx
+            cy = sy if sy is not None else cy
+            self._snapped = (sx, sy)
             self.layerMoved.emit(kind, index, cx, cy)
         else:
             last = self._drag[1]
@@ -255,7 +254,7 @@ class PreviewCanvas(QWidget):
     def mouseReleaseEvent(self, e):
         if self._drag:
             self._drag = None
-            self._guides = (False, False)
+            self._snapped = (None, None)
             self.setCursor(Qt.ArrowCursor)
             self.dragFinished.emit()
             self.update()
@@ -270,4 +269,6 @@ class PreviewCanvas(QWidget):
             return
         steps = e.angleDelta().y() / 120
         if steps:
-            self.zoomed.emit(1.1 ** steps)
+            x, y = self._to_rel(e.position())
+            self.zoomed.emit(1.1 ** steps, min(max(x, 0.0), 1.0), min(max(y, 0.0), 1.0))
+            self.dragFinished.emit()

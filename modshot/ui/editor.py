@@ -1,0 +1,751 @@
+"""Mod mode: the thumbnail and previews of one mod, edited together.
+
+Everything is autosaved (no Save button). Undo and redo cover the whole mod.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from PIL import Image
+from PySide6.QtCore import Qt, QThreadPool, QTimer, Signal
+from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShortcut
+from PySide6.QtWidgets import (QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton,
+                               QScrollArea, QToolButton, QVBoxLayout, QWidget)
+
+from ..core import guides as guide_rules
+from ..core import layout as shared
+from ..core import projects, styles
+from ..core.history import History
+from ..core.model import (PREVIEW, PREVIEW_ASPECT, THUMB, THUMB_ASPECT, Crop, ImageLayer, Layout, ModProject,
+                          TextLayer, pan_crop, zoom_crop)
+from ..core.render import make_proxy, render
+from .canvas import Canvas
+from .context import AppContext
+from .filmstrip import Filmstrip, preview_menu, with_badge
+from .panels import (ImageSection, LayersSection, PictureSection, PreviewSection, StyleSection, TextSection,
+                     new_image_layer, new_text_layer)
+from .shot_picker import pick_shot
+from .widgets import ColorButton, FontCombo, Segmented, UndoBar, label, pil_to_qimage
+from .workers import Job, load_source
+
+TILE = 150          # filmstrip tile width in px
+
+
+class ModEditor(QWidget):
+    closed = Signal()
+    exportRequested = Signal()
+
+    def __init__(self, ctx: AppContext, parent=None):
+        super().__init__(parent)
+        self.ctx = ctx
+        self.mod: ModProject | None = None
+        self.current: tuple[str, str] = ("thumb", "")
+        self.sources: dict[str, tuple[Image.Image, Image.Image] | None] = {}   # path -> (proxy, small)
+        self._loading_paths: set[str] = set()
+        self.history = History()
+        self._dragging = False
+        self._render_size = (640, 640)
+        self._tile_queue: list[tuple[str, str]] = []
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(self._build_top_bar())
+
+        middle = QHBoxLayout()
+        middle.setContentsMargins(0, 0, 0, 0)
+        middle.setSpacing(0)
+        stage = QVBoxLayout()
+        stage.setContentsMargins(0, 0, 0, 0)
+        stage.setSpacing(0)
+        stage.addWidget(self._build_canvas_bar())
+        self.canvas = Canvas()
+        self.canvas.set_guides(ctx.settings.guides)
+        stage.addWidget(self.canvas, 1)
+        middle.addLayout(stage, 1)
+        middle.addWidget(self._build_side())
+        outer.addLayout(middle, 1)
+
+        self.strip = Filmstrip()
+        outer.addWidget(self.strip)
+
+        c = self.canvas
+        c.layerMoved.connect(self._layer_moved)
+        c.panned.connect(self._panned)
+        c.zoomed.connect(self._zoomed)
+        c.dragFinished.connect(self._drag_finished)
+        c.renderSizeChanged.connect(self._size_changed)
+        c.selectionChanged.connect(lambda *_: self.load_panels())
+        c.deleteRequested.connect(self._delete_layer)
+        c.emptyClicked.connect(self.change_shot)
+        s = self.strip
+        s.selectThumb.connect(lambda: self.select(("thumb", "")))
+        s.selectPreview.connect(lambda pid: self.select(("preview", pid)))
+        s.addPreview.connect(self.add_preview)
+        s.reordered.connect(self._reordered)
+        s.previewMenu.connect(self._preview_menu)
+        s.brandAllToggled.connect(self._brand_all)
+
+        self.render_timer = QTimer(self, singleShot=True, interval=10, timeout=self.render_now)
+        self.save_timer = QTimer(self, singleShot=True, interval=700, timeout=self.save_now)
+        self.history_timer = QTimer(self, singleShot=True, interval=400, timeout=self._record)
+        self.tile_timer = QTimer(self, singleShot=True, interval=350, timeout=self._queue_tiles)
+        self.tile_worker = QTimer(self, interval=0, timeout=self._next_tile)
+        QShortcut(QKeySequence.Undo, self, activated=self.undo)
+        QShortcut(QKeySequence.Redo, self, activated=self.redo)
+        QShortcut(QKeySequence("Ctrl+Shift+Z"), self, activated=self.redo)
+        ctx.brandChanged.connect(self._brand_changed)
+        ctx.imagesChanged.connect(self._schedule_visuals)
+        ctx.guidesChanged.connect(lambda: self.canvas.set_guides(ctx.settings.guides))
+
+    # ------------------------------------------------------------------ building
+    def _build_top_bar(self) -> QWidget:
+        bar = QWidget()
+        bar.setObjectName("HeaderBar")
+        lay = QHBoxLayout(bar)
+        lay.setContentsMargins(12, 6, 12, 6)
+        lay.setSpacing(10)
+        back = QPushButton("← Mods")
+        back.setToolTip("Back to your mods (everything is saved)")
+        back.clicked.connect(self.close_mod)
+        lay.addWidget(back)
+        self.name = QLineEdit()
+        self.name.setObjectName("NameField")
+        self.name.setPlaceholderText("e.g. Pine Harbour or Garden Benches")
+        self.name.setAccessibleName("Map or asset name")
+        self.name.setMinimumWidth(200)
+        self.name.editingFinished.connect(self._renamed)
+        lay.addWidget(self.name, 1)
+        self.kind = Segmented([("map", "Map"), ("asset", "Asset")], "map")
+        self.kind.changed.connect(self._kind)
+        lay.addWidget(self.kind)
+        lay.addWidget(QLabel("Title font"))
+        self.title_font = FontCombo(self.ctx.fonts, "Title font")
+        self.title_font.fontChosen.connect(self._title_font)
+        lay.addWidget(self.title_font)
+        lay.addWidget(QLabel("Accent"))
+        self.accent = ColorButton("#FFFFFF", "Accent colour (optional)")
+        self.accent.colorChanged.connect(self._accent)
+        lay.addWidget(self.accent)
+        self.no_accent = QPushButton("×")
+        self.no_accent.setFixedWidth(30)
+        self.no_accent.setToolTip("No accent colour")
+        self.no_accent.setAccessibleName("No accent colour")
+        self.no_accent.clicked.connect(lambda: self._accent(""))
+        lay.addWidget(self.no_accent)
+        self.undo_bar = UndoBar()
+        self.undo_bar.undo.connect(self.undo)
+        self.undo_bar.redo.connect(self.redo)
+        lay.addWidget(self.undo_bar)
+        self.status = label("", muted=True)
+        self.status.setMinimumWidth(80)
+        lay.addWidget(self.status)
+        export = QPushButton("Export…")
+        export.setObjectName("Primary")
+        export.clicked.connect(self.exportRequested)
+        lay.addWidget(export)
+        return bar
+
+    def _build_canvas_bar(self) -> QWidget:
+        bar = QWidget()
+        lay = QHBoxLayout(bar)
+        lay.setContentsMargins(12, 6, 12, 0)
+        self.where = label("", muted=True)
+        lay.addWidget(self.where, 1)
+        guides = QToolButton()
+        guides.setText("Guides ▾")
+        guides.setPopupMode(QToolButton.InstantPopup)
+        menu = QMenu(guides)
+        group = QActionGroup(menu)
+        self._guide_actions = {}
+        for kind in guide_rules.KINDS:
+            a = QAction(guide_rules.NAMES[kind], menu, checkable=True)
+            a.triggered.connect(lambda _=False, k=kind: self._set_guides(guides=k))
+            group.addAction(a)
+            menu.addAction(a)
+            self._guide_actions[kind] = a
+        menu.addSeparator()
+        self._margins_action = QAction("Margins", menu, checkable=True)
+        self._margins_action.triggered.connect(lambda on: self._set_guides(margins=on))
+        menu.addAction(self._margins_action)
+        size = QAction("Margin size…", menu)
+        size.triggered.connect(self._margin_size)
+        menu.addAction(size)
+        menu.aboutToShow.connect(self._sync_guides_menu)
+        guides.setMenu(menu)
+        lay.addWidget(guides)
+        return bar
+
+    def _build_side(self) -> QWidget:
+        scroll = QScrollArea()
+        scroll.setObjectName("SideScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFixedWidth(380)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        inner = QWidget()
+        inner.setObjectName("SideInner")
+        lay = QVBoxLayout(inner)
+        lay.setContentsMargins(12, 12, 12, 12)
+        lay.setSpacing(10)
+        self.sec_picture = PictureSection(self)
+        self.sec_preview = PreviewSection(self)
+        self.sec_style = StyleSection(self)
+        self.sec_layers = LayersSection(self)
+        self.sec_text = TextSection(self)
+        self.sec_image = ImageSection(self)
+        for s in (self.sec_picture, self.sec_preview, self.sec_style, self.sec_layers, self.sec_text,
+                  self.sec_image):
+            lay.addWidget(s)
+        lay.addStretch(1)
+        scroll.setWidget(inner)
+        return scroll
+
+    # ------------------------------------------------------------------ opening
+    def open(self, mod: ModProject):
+        self.mod = mod
+        self.current = ("thumb", "")
+        self.canvas.select(None)
+        self.history.reset(mod.to_dict())
+        self._load_top_bar()
+        self._ensure_sources()
+        self.refresh_all()
+        self.status.setText("Saved")
+
+    def _load_top_bar(self):
+        m = self.mod
+        self.name.setText(m.name)
+        self.kind.set_value(m.kind)
+        self.title_font.set_font(m.title_family, m.title_style)
+        self.accent.set_color(m.accent or "#FFFFFF")
+        self.no_accent.setEnabled(bool(m.accent))
+        self.accent.setToolTip(f"Accent colour: {m.accent}" if m.accent else "Accent colour (none set)")
+
+    def close_mod(self):
+        self.flush()
+        self.mod = None
+        self.sources.clear()
+        self.closed.emit()
+
+    def flush(self):
+        """Save now if anything is waiting."""
+        if self.history_timer.isActive():
+            self.history_timer.stop()
+            self._record()
+        if self.save_timer.isActive() or self.status.text() == "Saving…":
+            self.save_timer.stop()
+            self.save_now()
+
+    # ------------------------------------------------------------------ selection and lookups
+    def select(self, sel: tuple[str, str]):
+        if self.mod is None:
+            return
+        if sel[0] == "preview" and not any(p.id == sel[1] for p in self.mod.previews):
+            sel = ("thumb", "")
+        if sel != self.current:
+            self.current = sel
+            self.canvas.select(None)
+        self.strip.set_selected(sel)
+        self.canvas.set_aspect(self.current_aspect())
+        self.load_panels()
+        self.render_timer.start()
+
+    def current_item(self):
+        if self.mod is None or self.current[0] != "preview":
+            return None
+        return next((p for p in self.mod.previews if p.id == self.current[1]), None)
+
+    def current_picture(self):
+        if self.mod is None:
+            return None
+        return self.mod.thumb if self.current[0] == "thumb" else self.current_item()
+
+    def current_format(self) -> str:
+        return THUMB if self.current[0] == "thumb" else PREVIEW
+
+    def current_aspect(self) -> float:
+        return THUMB_ASPECT if self.current[0] == "thumb" else PREVIEW_ASPECT
+
+    def current_layout(self) -> Layout | None:
+        if self.mod is None:
+            return None
+        if self.current[0] == "thumb":
+            return self.mod.thumb_layout
+        item = self.current_item()
+        return self.mod.branded if item is not None and item.kind == "branded" else None
+
+    def selected_index(self) -> int | None:
+        sel = self.canvas.selected()
+        lay = self.current_layout()
+        if sel and sel[0] in ("text", "image") and lay is not None and 0 <= sel[1] < len(lay.layers):
+            return sel[1]
+        return None
+
+    def select_layer(self, index: int):
+        lay = self.current_layout()
+        if lay is None or not (0 <= index < len(lay.layers)):
+            return
+        kind = "text" if isinstance(lay.layers[index], TextLayer) else "image"
+        self.canvas.select((kind, index))
+
+    # ------------------------------------------------------------------ panels
+    def load_panels(self):
+        if self.mod is None:
+            return
+        lay = self.current_layout()
+        item = self.current_item()
+        sel = self.selected_index()
+        layer = lay.layers[sel] if lay is not None and sel is not None else None
+        self.sec_preview.setVisible(item is not None)
+        self.sec_style.setVisible(lay is not None)
+        self.sec_layers.setVisible(lay is not None)
+        self.sec_text.setVisible(isinstance(layer, TextLayer))
+        self.sec_image.setVisible(isinstance(layer, ImageLayer))
+        for sec in (self.sec_picture, self.sec_preview, self.sec_style, self.sec_layers, self.sec_text,
+                    self.sec_image):
+            if sec.isVisibleTo(sec.parentWidget()):
+                sec.load()
+        if self.current[0] == "thumb":
+            self.where.setText("Thumbnail · 1:1 · PDX Mods 1024 × 1024")
+        else:
+            n = next((i for i, p in enumerate(self.mod.previews) if p.id == self.current[1]), 0)
+            kind = item.kind.capitalize() if item else ""
+            self.where.setText(f"Preview {n + 1:02d}{' · hero' if n == 0 else ''} · 16:9 · {kind}")
+
+    def refresh_all(self):
+        self._refresh_strip()
+        self.select(self.current)
+        self._update_undo()
+
+    def _refresh_strip(self):
+        if self.mod is None:
+            return
+        self.strip.set_items([(p.id, p.kind) for p in self.mod.previews], self.current)
+        self.strip.set_brand_all(bool(self.mod.previews) and all(p.kind == "branded" for p in self.mod.previews))
+        self._queue_tiles()
+
+    # ------------------------------------------------------------------ edits
+    def layout_edited(self):
+        """A layer or style of the current layout changed."""
+        if self.mod is None:
+            return
+        if self.current[0] == "thumb":
+            styles.refresh_branded(self.mod)
+        elif self.current_layout() is self.mod.branded and self.mod.branded_linked:
+            self.mod.branded_linked = False
+            self.sec_preview.load()
+        self._changed()
+
+    def picture_edited(self):
+        self._changed()
+
+    def structure_edited(self):
+        """Something that changes which panels or tiles show."""
+        self._refresh_strip()
+        self.load_panels()
+        self._changed()
+
+    def _changed(self):
+        self.render_timer.start()
+        self.save_timer.start()
+        self.history_timer.start()
+        self.tile_timer.start()
+        self.status.setText("Saving…")
+
+    def save_now(self):
+        if self.mod is None:
+            return
+        self.mod.touch()
+        try:
+            projects.save(self.mod)
+        except (OSError, projects.ProjectError) as exc:
+            self.status.setText("Not saved")
+            self.status.setToolTip(str(exc))
+            return
+        self.status.setText("Saved")
+        self.status.setToolTip("Everything is saved automatically")
+
+    # ------------------------------------------------------------------ undo
+    def _record(self):
+        if self.mod is not None and self.history.record(self.mod.to_dict()):
+            self._update_undo()
+
+    def _update_undo(self):
+        self.undo_bar.set_state(self.history.can_undo(), self.history.can_redo())
+
+    def _restore(self, state):
+        if state is None:
+            return
+        self.mod = ModProject.from_dict(state)
+        self.canvas.select(None)
+        self._load_top_bar()
+        self._ensure_sources()
+        self.refresh_all()
+        self.save_timer.start()
+        self.status.setText("Saving…")
+
+    def undo(self):
+        if self.history_timer.isActive():
+            self.history_timer.stop()
+            self._record()
+        self._restore(self.history.undo())
+
+    def redo(self):
+        self._restore(self.history.redo())
+
+    # ------------------------------------------------------------------ top bar
+    def _renamed(self):
+        if self.mod is None:
+            return
+        name = self.name.text().strip()
+        if not name:
+            self.name.setText(self.mod.name)
+            return
+        if name != self.mod.name:
+            self.mod.set_name(name)
+            self.structure_edited()
+
+    def _kind(self, k):
+        if self.mod is not None:
+            self.mod.kind = k
+            self._changed()
+
+    def _title_font(self, family, style):
+        if self.mod is not None:
+            self.mod.set_title_font(family, style)
+            self.structure_edited()
+
+    def _accent(self, colour):
+        if self.mod is None:
+            return
+        styles.change_accent(self.ctx.settings.brand, self.mod, colour)
+        self._load_top_bar()
+        self.structure_edited()
+
+    # ------------------------------------------------------------------ guides
+    def _sync_guides_menu(self):
+        g = self.ctx.settings.guides
+        self._guide_actions[guide_rules.normalise(g.get("guides"))].setChecked(True)
+        self._margins_action.setChecked(bool(g.get("margins")))
+
+    def _set_guides(self, **kw):
+        self.ctx.settings.guides.update(kw)
+        self.ctx.save()
+        self.ctx.guidesChanged.emit()
+
+    def _margin_size(self):
+        g = self.ctx.settings.guides
+        v, ok = QInputDialog.getInt(self, "Margin size", "Margin, % of the width and height", int(g.get("margin_pct", 5)),
+                                    0, 25)
+        if ok:
+            self._set_guides(margin_pct=v, margins=True)
+
+    # ------------------------------------------------------------------ canvas
+    def _size_changed(self, w, h):
+        self._render_size = (w, h)
+        self.render_timer.start()
+
+    def _layer_moved(self, kind, index, x, y):
+        lay = self.current_layout()
+        if lay is None or kind not in ("text", "image") or not (0 <= index < len(lay.layers)):
+            return
+        layer = lay.layers[index]
+        layer.x, layer.y = x, y
+        self._dragging = True
+        if self.current[0] == "thumb":
+            styles.refresh_branded(self.mod)
+        elif self.mod.branded_linked:
+            self.mod.branded_linked = False
+        self.render_now()
+
+    def _src_size(self, pic) -> tuple[int, int] | None:
+        src = self.sources.get(pic.shot) if pic and pic.shot else None
+        return src[0].size if src else None
+
+    def _panned(self, dx, dy):
+        pic = self.current_picture()
+        size = self._src_size(pic)
+        if size:
+            pic.crop = pan_crop(pic.crop, dx, dy, *size, self.current_aspect())
+            self._dragging = True
+            self.render_now()
+
+    def _zoomed(self, factor, ax, ay):
+        pic = self.current_picture()
+        size = self._src_size(pic)
+        if size:
+            pic.crop = zoom_crop(pic.crop, factor, *size, self.current_aspect(), (ax, ay))
+            self.render_now()
+
+    def _drag_finished(self):
+        self._dragging = False
+        self.load_panels()
+        self._changed()
+
+    def _delete_layer(self, kind, index):
+        lay = self.current_layout()
+        if lay is None or kind not in ("text", "image") or not (0 <= index < len(lay.layers)):
+            return
+        del lay.layers[index]
+        self.layout_edited()
+        self.structure_edited()
+
+    # ------------------------------------------------------------------ rendering
+    def render_now(self):
+        if self.mod is None:
+            return
+        pic = self.current_picture()
+        if pic is None:
+            return
+        if not pic.shot:
+            self.canvas.set_message("Click here to pick a screenshot")
+            return
+        src = self.sources.get(pic.shot)
+        if src is None:
+            if pic.shot in self._loading_paths:
+                self.canvas.set_message("Opening the screenshot…")
+            elif not Path(pic.shot).is_file():
+                self.canvas.set_message(f"{Path(pic.shot).name} can't be found.\nClick here to pick another "
+                                        f"screenshot.")
+            else:
+                self._load_source(pic.shot)
+                self.canvas.set_message("Opening the screenshot…")
+            return
+        w, h = self._render_size
+        captions = styles.captions_for(self.ctx.settings.brand, self.mod, pic) if self.current[0] == "preview" else []
+        layout = self.current_layout() or Layout()
+        img, hits = render(src[0], pic.crop, layout, w, h, self.ctx.render_ctx(self.mod.name), pic.boost, captions,
+                           fast=self._dragging)
+        self.canvas.set_image(pil_to_qimage(img), hits)
+
+    def _schedule_visuals(self):
+        self.render_timer.start()
+        self.tile_timer.start()
+
+    def _brand_changed(self):
+        if self.mod is not None:
+            for lay in (self.mod.thumb_layout, self.mod.branded):
+                styles.apply_logo_change(lay, self.ctx.settings.brand)
+        self._schedule_visuals()
+
+    # ------------------------------------------------------------------ sources
+    def _ensure_sources(self):
+        if self.mod is None:
+            return
+        wanted = {self.mod.thumb.shot} | {p.shot for p in self.mod.previews}
+        wanted.discard("")
+        for path in wanted:
+            if path not in self.sources and path not in self._loading_paths and Path(path).is_file():
+                self._load_source(path)
+
+    def _load_source(self, path: str):
+        self._loading_paths.add(path)
+        job = Job(_load_proxies, path)
+        job.signals.done.connect(self._source_loaded)
+        job.signals.failed.connect(lambda msg, p=path: self._source_failed(p, msg))
+        QThreadPool.globalInstance().start(job)
+
+    def _source_loaded(self, res):
+        path, proxy, small = res
+        self._loading_paths.discard(path)
+        self.sources[path] = (proxy, small)
+        self._schedule_visuals()
+
+    def _source_failed(self, path, msg):
+        self._loading_paths.discard(path)
+        pic = self.current_picture()
+        if pic and pic.shot == path:
+            self.canvas.set_message(f"Couldn't open {Path(path).name}:\n{msg}")
+
+    # ------------------------------------------------------------------ filmstrip tiles
+    def _queue_tiles(self):
+        if self.mod is None:
+            return
+        self._tile_queue = [("thumb", "")] + [("preview", p.id) for p in self.mod.previews]
+        self.tile_worker.start()
+
+    def _next_tile(self):
+        if not self._tile_queue or self.mod is None:
+            self.tile_worker.stop()
+            return
+        kind, pid = self._tile_queue.pop(0)
+        if kind == "thumb":
+            pic, aspect, lay, caps = self.mod.thumb, THUMB_ASPECT, self.mod.thumb_layout, []
+        else:
+            pic = next((p for p in self.mod.previews if p.id == pid), None)
+            if pic is None:
+                return
+            aspect = PREVIEW_ASPECT
+            lay = styles.layout_for(self.mod, pic)
+            caps = styles.captions_for(self.ctx.settings.brand, self.mod, pic)
+        src = self.sources.get(pic.shot) if pic.shot else None
+        w = TILE if kind == "preview" else 96
+        h = int(round(w / aspect))
+        if src is None:
+            img = Image.new("RGB", (w, h), (90, 94, 100))
+        else:
+            img, _ = render(src[1], pic.crop, lay, w * 2, h * 2, self.ctx.render_ctx(self.mod.name), pic.boost,
+                            caps, fast=True)
+            img = img.resize((w, h), Image.BILINEAR)
+        if kind == "thumb":
+            self.strip.set_thumb_image(img)
+        else:
+            hero = self.mod.previews and self.mod.previews[0].id == pid
+            self.strip.set_preview_image(pid, with_badge(img, pic.kind, bool(hero)))
+
+    # ------------------------------------------------------------------ actions from panels
+    def change_shot(self):
+        pic = self.current_picture()
+        if pic is None:
+            return
+        path = pick_shot(self.ctx, self, "Pick the thumbnail's screenshot" if self.current[0] == "thumb"
+                         else "Pick this preview's screenshot")
+        if path:
+            pic.shot = path
+            pic.crop = Crop()
+            self._ensure_sources()
+            self.structure_edited()
+
+    def reset_crop(self):
+        pic = self.current_picture()
+        if pic is not None:
+            pic.crop = Crop()
+            self.picture_edited()
+
+    def boost_all_previews(self):
+        pic = self.current_picture()
+        if pic is not None and self.mod is not None:
+            for p in self.mod.previews:
+                p.boost = pic.boost
+            self.picture_edited()
+
+    def reset_branded(self):
+        if self.mod is not None:
+            styles.reset_branded(self.mod)
+            self.canvas.select(None)
+            self.structure_edited()
+
+    def add_preview(self):
+        if self.mod is None or not self.mod.can_add_preview():
+            return
+        path = pick_shot(self.ctx, self, "Add a preview image")
+        if not path:
+            return
+        item = self.mod.add_preview(path)
+        self._ensure_sources()
+        self.current = ("preview", item.id)
+        self.canvas.select(None)
+        self.structure_edited()
+        self.select(self.current)
+
+    def _reordered(self, ids):
+        by_id = {p.id: p for p in self.mod.previews}
+        self.mod.previews = [by_id[i] for i in ids if i in by_id]
+        self.structure_edited()
+
+    def _brand_all(self, on):
+        if self.mod is None:
+            return
+        if on:
+            self.mod.brand_all()
+        else:
+            for n, p in enumerate(self.mod.previews):
+                p.kind = "branded" if n == 0 else "plain"
+        self.structure_edited()
+
+    def _preview_menu(self, pid, pos):
+        item = next((p for p in self.mod.previews if p.id == pid), None)
+        if item is None:
+            return
+        menu, acts = preview_menu(self, item.kind)
+        chosen = menu.exec(pos)
+        if chosen is None:
+            return
+        if chosen in (acts["branded"], acts["caption"], acts["plain"]):
+            item.kind = next(k for k in ("branded", "caption", "plain") if acts[k] is chosen)
+        elif chosen is acts["shot"]:
+            self.select(("preview", pid))
+            self.change_shot()
+            return
+        elif chosen is acts["first"]:
+            self.mod.previews.remove(item)
+            self.mod.previews.insert(0, item)
+        elif chosen is acts["remove"]:
+            self.mod.remove_preview(pid)
+            if self.current == ("preview", pid):
+                self.current = ("thumb", "")
+        self.structure_edited()
+        self.select(self.current)
+
+    def apply_builtin(self, name: str):
+        if self.mod is None:
+            return
+        built = styles.build(name, self.ctx.settings.brand, self.mod)
+        self._apply_layout(built, THUMB_ASPECT)
+
+    def apply_preset_file(self, path: Path):
+        try:
+            doc = shared.load(path)
+        except shared.LayoutError as exc:
+            QMessageBox.information(self, "ModShot", str(exc))
+            return
+        lay = shared.layout_from_doc(doc, self.ctx.settings.brand.logo_file)
+        src_aspect = THUMB_ASPECT if doc.get("format") == THUMB else PREVIEW_ASPECT
+        missing = shared.missing_fonts(lay, self.ctx.fonts)
+        self._apply_layout(lay, src_aspect)
+        if missing:
+            QMessageBox.information(self, "ModShot", "\n".join(missing))
+
+    def _apply_layout(self, lay: Layout, src_aspect: float):
+        lay.set_name(self.mod.name)
+        if self.current[0] == "thumb":
+            self.mod.thumb_layout = styles.convert(lay, src_aspect, THUMB_ASPECT)
+            styles.refresh_branded(self.mod)
+        else:
+            self.mod.branded = styles.convert(lay, src_aspect, PREVIEW_ASPECT)
+            self.mod.branded_linked = False
+        styles.apply_logo_change(self.mod.thumb_layout, self.ctx.settings.brand)
+        styles.apply_logo_change(self.mod.branded, self.ctx.settings.brand)
+        self.canvas.select(None)
+        self.structure_edited()
+
+    def add_text(self):
+        lay = self.current_layout()
+        if lay is None:
+            return
+        lay.layers.append(new_text_layer(self))
+        self.layout_edited()
+        self.canvas.select(("text", len(lay.layers) - 1))
+        self.structure_edited()
+
+    def add_image(self):
+        lay = self.current_layout()
+        if lay is None:
+            return
+        lay.layers.append(new_image_layer(self))
+        self.layout_edited()
+        self.canvas.select(("image", len(lay.layers) - 1))
+        self.structure_edited()
+
+    def remove_selected(self):
+        i = self.selected_index()
+        if i is not None:
+            self._delete_layer("text", i)
+            self.canvas.select(None)
+
+    def reorder_selected(self, front: bool):
+        lay = self.current_layout()
+        i = self.selected_index()
+        if lay is None or i is None:
+            return
+        j = lay.bring_to_front(i) if front else lay.send_to_back(i)
+        self.layout_edited()
+        self.select_layer(j)
+        self.structure_edited()
+
+
+def _load_proxies(path: str):
+    """Off the UI thread: the screenshot as a 2048 px proxy for the canvas and a
+    small one for filmstrip tiles. The full size is only opened for export."""
+    _p, full, proxy = load_source(path)
+    del full
+    return path, proxy, make_proxy(proxy, 480)

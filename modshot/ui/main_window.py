@@ -86,11 +86,26 @@ class MainWindow(QMainWindow):
         self.start.openProject.connect(self.open_project)
         self.stack.addWidget(self.start)
 
+        from .editor import ModEditor
+        self.editor = ModEditor(self.ctx)
+        self.editor.closed.connect(self.show_start)
+        self.editor.exportRequested.connect(self.open_export)
+        self.stack.addWidget(self.editor)
+
     def open_project(self, mod):
-        from PySide6.QtWidgets import QMessageBox
-        QMessageBox.information(self, APP_NAME, f"“{mod.name}” is saved. The Mod editor arrives in the next "
-                                                f"build step.")
+        self.editor.open(mod)
+        self.stack.setCurrentWidget(self.editor)
+        self.setWindowTitle(f"{mod.name} · {APP_NAME}")
+
+    def show_start(self):
         self.start.refresh()
+        self.stack.setCurrentWidget(self.start)
+        self.setWindowTitle(APP_NAME)
+
+    def open_export(self):
+        from PySide6.QtWidgets import QMessageBox
+        self.editor.flush()
+        QMessageBox.information(self, APP_NAME, "Export arrives in the next build step.")
 
     def open_settings(self):
         SettingsDialog(self.ctx, self).exec()
@@ -110,6 +125,8 @@ class MainWindow(QMainWindow):
             self.banner.show_update(res["version"], res["url"])
 
     def closeEvent(self, e):
+        if self.stack.currentWidget() is self.editor:
+            self.editor.flush()
         self.ctx.settings.window_geometry = bytes(self.saveGeometry().toBase64()).decode()
         self.ctx.save()
         super().closeEvent(e)

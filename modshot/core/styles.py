@@ -202,3 +202,26 @@ def apply_logo_change(layout: Layout, brand: BrandKit) -> None:
 
 def copy_layout(layout: Layout) -> Layout:
     return copy.deepcopy(layout)
+
+
+def recolour(layout: Layout, old: str, new: str) -> None:
+    """After the accent (box) colour changes: banner boxes and the frame that used
+    the old colour take the new one; text that contrasted with it is updated too."""
+    if not old or not new or old.upper() == new.upper():
+        return
+    for _, layer in layout.drawable():
+        if isinstance(layer, TextLayer) and layer.banner.color.upper() == old.upper():
+            layer.banner.color = new
+            if layer.color.upper() == text_on(old).upper():
+                layer.color = text_on(new)
+    if layout.border.color.upper() == old.upper():
+        layout.border.color = new
+
+
+def change_accent(brand: BrandKit, mod: ModProject, accent: str) -> None:
+    """Set (or clear) the mod's accent colour and recolour what used the old one."""
+    old_box, old_label = box_colour(brand, mod), label_box_colour(brand, mod)
+    mod.accent = accent
+    for layout in (mod.thumb_layout, mod.branded):
+        recolour(layout, old_box, box_colour(brand, mod))
+        recolour(layout, old_label, label_box_colour(brand, mod))
