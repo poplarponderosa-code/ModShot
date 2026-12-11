@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.0 (in progress, not released)
+2.0 starts fresh: presets and settings from 1.x don't carry over.
+
+Phase 1, brand kit and Mod mode (phase builds are for testing only and are never published as releases):
+- **One editor for each mod.** New Mod (Map or Asset) makes the PDX Mods thumbnail (1:1) and up to 10 preview images (16:9) together. Drag previews to reorder; the first is the hero. Each preview is Branded, Caption or Plain; Brand all applies branding to every one.
+- **Brand kit:** your logo (white outline by default), body font, caption style and usual colours, set once in first-run setup and Settings. Each mod has its own title font and an optional accent colour.
+- **Style presets:** Clean, Banner, Framed and Label, or start from scratch; adjust anything after picking and save your own presets (shared with Photo Mode Overlay).
+- **Label-style titles:** letter spacing, ALL CAPS, a banner per line, and padding per side. **Picture boost** for a little more colour and contrast.
+- **Automatic names, no save dialogs:** Thumbnail_<Name>.png and Preview_<Name>_01.jpg to _10 in the Screenshots folder. Exporting again sends this mod's old files to the Recycle Bin (listed before you export).
+- **Autosave** and undo / redo for the whole mod. Guides like Photo Mode Overlay's (thirds, centre, golden ratio, diagonals, margins) with snapping.
+- Uses the Photo Mode Overlay shared folders.
+
 ## 1.9.0
 Works with Video Thumbnail Overlay 0.3.0.
 - **Shots without a layout file** (the mod's "Save layout file for ModShot" switched off) now show on the YouTube tab, marked "no layout yet". They open with no layers, and **Save layout** creates the file. They also show in the PDX pickers and are no longer flagged as orphans in Screenshot Manager. If the layout file arrives just after the shot and you haven't edited it, ModShot reopens the shot with its layers.
