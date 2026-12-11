@@ -1,267 +1,480 @@
-"""Data model for a thumbnail project.
+"""Data model for ModShot 2.0.
 
-All positions and sizes are stored relative to the output image, so a layout
-looks the same at any export resolution:
-  * positions (cx, cy) are the layer's centre as a fraction of width / height
-  * text size is a fraction of the output height
-  * logo size, margins, outline and border thickness are fractions of the width
+Layers follow the shared layout format (version 2 rules), so they can be written
+to shared files without conversion:
+  * a layer's `x`, `y` are fractions of the crop's width and height
+  * lengths (text size, outlines, shadows, banner padding base) are fractions of
+    the crop's height
+  * an image layer's `width` is a fraction of the crop's width
+  * rotation is degrees, clockwise
+The crop is `{x, y, w, h}`, fractions of the source picture.
+
+Every record keeps fields it doesn't know in `extra` and writes them back, so
+files saved by a newer ModShot (or by Photo Mode Overlay) lose nothing.
 """
 from __future__ import annotations
 
 import copy
-from dataclasses import asdict, dataclass, field, fields
+import time
+import uuid
+from dataclasses import dataclass, field, fields
 from typing import Any
 
-# Paradox Mods thumbnail defaults
-THUMB_WIDTH = 1024
-THUMB_HEIGHT = 1024
-THUMB_FORMAT = "jpg"
-MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB
+THUMB = "thumb"
+PREVIEW = "preview"
+THUMB_ASPECT = 1.0
+PREVIEW_ASPECT = 16 / 9
+MAX_UPLOAD_BYTES = 2 * 1024 * 1024      # Paradox Mods: 2 MB per image
+MAX_PREVIEWS = 10
 
-ANCHORS = ["tl", "tc", "tr", "ml", "mc", "mr", "bl", "bc", "br"]
-ANCHOR_NAMES = {
-    "tl": "Top left", "tc": "Top center", "tr": "Top right",
-    "ml": "Middle left", "mc": "Center", "mr": "Middle right",
-    "bl": "Bottom left", "bc": "Bottom center", "br": "Bottom right",
-    "custom": "Custom",
-}
+KINDS = ("branded", "caption", "plain")
+CAPTION_MODES = ("strip", "over")
+ALIGNS = ("left", "center", "right")
+INTERNAL_FIELDS = ("role", "brand_logo")    # project files only, never written to shared files
 
 
-def _from_dict(cls, data: dict[str, Any] | None):
-    """Build a dataclass from a dict, ignoring unknown keys (forward compatible)."""
-    obj = cls()
-    if not data:
+def new_id() -> str:
+    return uuid.uuid4().hex[:12]
+
+
+def _coerce(default: Any, value: Any) -> Any:
+    """Take `value` if it has a sensible type for a field whose default is `default`."""
+    if isinstance(default, bool):
+        return value if isinstance(value, bool) else default
+    if isinstance(default, (int, float)):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return default
+        return float(value) if isinstance(default, float) else int(value)
+    if isinstance(default, str):
+        return value if isinstance(value, str) else default
+    return copy.deepcopy(value)
+
+
+class Record:
+    """Mixin for dataclasses read from and written to JSON.
+
+    `children()` names fields holding another Record; list fields are handled
+    by the class itself in `_read_list`. Unknown keys go to `extra`.
+    """
+
+    @classmethod
+    def children(cls) -> dict[str, type]:
+        return {}
+
+    @classmethod
+    def from_dict(cls, data: Any):
+        obj = cls()
+        if not isinstance(data, dict):
+            return obj
+        names = {f.name for f in fields(cls)} - {"extra"}
+        kids = cls.children()
+        for key, value in data.items():
+            if key not in names:
+                obj.extra[key] = copy.deepcopy(value)
+            elif key in kids:
+                setattr(obj, key, kids[key].from_dict(value))
+            elif isinstance(getattr(obj, key), list):
+                setattr(obj, key, obj._read_list(key, value) if isinstance(value, list) else [])
+            else:
+                setattr(obj, key, _coerce(getattr(obj, key), value))
         return obj
-    names = {f.name for f in fields(cls)}
-    for key, value in data.items():
-        if key in names:
-            setattr(obj, key, value)
-    return obj
 
+    def _read_list(self, key: str, value: list) -> list:
+        return copy.deepcopy(value)
 
-@dataclass
-class Crop:
-    zoom: float = 1.0   # 1.0 = image just covers the frame
-    cx: float = 0.5     # crop centre within the source, 0..1
-    cy: float = 0.5
+    def to_dict(self) -> dict:
+        out = copy.deepcopy(self.extra)
+        for f in fields(self):
+            if f.name == "extra":
+                continue
+            v = getattr(self, f.name)
+            if isinstance(v, Record):
+                v = v.to_dict()
+            elif isinstance(v, list):
+                v = [x.to_dict() if isinstance(x, Record) else copy.deepcopy(x) for x in v]
+            else:
+                v = copy.deepcopy(v)
+            out[f.name] = v
+        return out
 
-
-@dataclass
-class LogoLayer:
-    logo_id: str = ""            # id of a logo in the logo library
-    size_pct: float = 0.18       # logo width as a fraction of output width
-    anchor: str = "tl"           # one of ANCHORS, or "custom"
-    margin_pct: float = 0.04     # gap from the edges, fraction of output width
-    cx: float = 0.5              # used when anchor == "custom"
-    cy: float = 0.5
-    outline_on: bool = True
-    outline_color: str = "#FFFFFF"
-    outline_pct: float = 0.005   # ~5 px at 1024
-    visible: bool = True
-    rotation: float = 0.0        # degrees, clockwise, around the logo's centre
-    z: float = 100.0             # drawing order: higher is in front
-    extra: dict = field(default_factory=dict)   # layout-file fields kept as-is (id, unknown keys)
-
-    @staticmethod
-    def from_dict(d):
-        return _from_dict(LogoLayer, d)
-
-
-@dataclass
-class TextEffects:
-    outline_on: bool = False
-    outline_color: str = "#1B1D21"
-    outline_pct: float = 0.003           # fraction of output height
-    shadow_on: bool = False
-    shadow_color: str = "#000000"
-    shadow_opacity: float = 0.6
-    shadow_offset_pct: float = 0.006     # older files: same offset right and down
-    shadow_dx_pct: float | None = None   # offset right, fraction of output height
-    shadow_dy_pct: float | None = None   # offset down
-    shadow_blur_pct: float = 0.008
-    banner_on: bool = False
-    banner_color: str = "#000000"
-    banner_opacity: float = 0.45
-    banner_pad_pct: float = 0.025        # space around the text when the size is automatic
-    banner_h_pct: float = 0.0            # banner height, fraction of output height (0 = fit text)
-    banner_w_pct: float = 1.0            # banner width, fraction of output width (1 = full, 0 = fit text)
-
-    def shadow_offset(self) -> tuple[float, float]:
-        dx = self.shadow_offset_pct if self.shadow_dx_pct is None else self.shadow_dx_pct
-        dy = self.shadow_offset_pct if self.shadow_dy_pct is None else self.shadow_dy_pct
-        return dx, dy
-
-    @staticmethod
-    def from_dict(d):
-        return _from_dict(TextEffects, d)
-
-
-@dataclass
-class TextLine:
-    text: str = ""
-    follow_name: bool = False    # line 1 copies the map/asset name until edited
-    font_key: str = ""
-    size_pct: float = 0.14       # glyph size as a fraction of output height
-    color: str = "#FFFFFF"
-    cx: float = 0.5              # anchor: the alignment edge horizontally, block middle vertically
-    cy: float = 0.5
-    effects: TextEffects = field(default_factory=TextEffects)
-    visible: bool = True
-    align: str = "center"        # "left", "center" or "right"
-    line_spacing: float = 1.0    # line height multiplier (text can have several lines)
-    rotation: float = 0.0        # degrees, clockwise, around the anchor
-    z: float = 10.0              # drawing order: higher is in front
-    extra: dict = field(default_factory=dict)   # layout-file fields kept as-is (id, unknown keys)
-
-    @staticmethod
-    def from_dict(d):
-        d = dict(d or {})
-        eff = TextEffects.from_dict(d.pop("effects", None))
-        line = _from_dict(TextLine, d)
-        line.effects = eff
-        return line
-
-
-@dataclass
-class Border:
-    on: bool = False
-    color: str = "#FFFFFF"
-    thickness_pct: float = 0.008
-    inset_pct: float = 0.0
-    radius_pct: float = 0.0     # rounded corners: radius of the image opening, fraction of width
-
-    @staticmethod
-    def from_dict(d):
-        return _from_dict(Border, d)
-
-
-@dataclass
-class ExportSettings:
-    fmt: str = THUMB_FORMAT          # "jpg" or "png"
-    width: int = THUMB_WIDTH
-    height: int = THUMB_HEIGHT
-    auto_quality: bool = True        # JPG: highest quality that fits under 2 MB
-    quality: int = 92                # used when auto_quality is off
-    filename: str = ""               # empty = use the naming convention
-    filename_edited: bool = False
-
-
-@dataclass
-class ThumbnailProject:
-    name: str = ""                   # map or asset name
-    source: str = ""                 # path of the screenshot
-    crop: Crop = field(default_factory=Crop)
-    logos: list[LogoLayer] = field(default_factory=list)
-    lines: list[TextLine] = field(default_factory=list)
-    border: Border = field(default_factory=Border)
-    export: ExportSettings = field(default_factory=ExportSettings)
-    banner_join: bool = True         # banners that touch or nearly touch become one shape
-    logos_seeded: bool = False       # the Thumbnail tab added its first image already
-
-    def clone(self) -> "ThumbnailProject":
+    def clone(self):
         return copy.deepcopy(self)
 
+
+# ---------------------------------------------------------------------------
+# Layer parts
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Outline(Record):
+    enabled: bool = False
+    color: str = "#000000"
+    width: float = 0.006            # fraction of the crop height
+    extra: dict = field(default_factory=dict)
+
+
+@dataclass
+class Shadow(Record):
+    enabled: bool = False
+    color: str = "#000000"
+    opacity: float = 0.6
+    offset_x: float = 0.004
+    offset_y: float = 0.006
+    blur: float = 0.008
+    extra: dict = field(default_factory=dict)
+
+
+@dataclass
+class Banner(Record):
+    """ModShot-only (PMO keeps it). `height` 0 = fit the text; `width` 1 = full
+    width, 0 = fit the text. `pad_x`/`pad_y` are fractions of the text size."""
+    enabled: bool = False
+    color: str = "#000000"
+    opacity: float = 0.45
+    height: float = 0.0
+    width: float = 1.0
+    per_line: bool = False
+    pad_x: float = 0.3
+    pad_y: float = 0.2
+    extra: dict = field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
+# Layers
+# ---------------------------------------------------------------------------
+
+@dataclass
+class TextLayer(Record):
+    type: str = "text"
+    id: str = ""
+    text: str = ""
+    follow_name: bool = False
+    font_family: str = "Arial Black"
+    font_style: str = "Regular"
+    size: float = 0.12
+    color: str = "#FFFFFF"
+    align: str = "center"
+    line_spacing: float = 1.0
+    x: float = 0.5
+    y: float = 0.5
+    rotation: float = 0.0
+    outline: Outline = field(default_factory=Outline)
+    shadow: Shadow = field(default_factory=Shadow)
+    banner: Banner = field(default_factory=lambda: Banner())
+    visible: bool = True
+    letter_spacing: float = 0.0     # ModShot-only: extra space between letters, fraction of the text size
+    all_caps: bool = False          # ModShot-only: show in capitals without changing `text`
+    role: str = ""                  # internal: "title", "body" or ""
+    extra: dict = field(default_factory=dict)
+
+    @classmethod
+    def children(cls):
+        return {"outline": Outline, "shadow": Shadow, "banner": Banner}
+
+    def shown_text(self, name: str = "") -> str:
+        text = name if self.follow_name else self.text
+        return text.upper() if self.all_caps else text
+
+
+@dataclass
+class ImageLayer(Record):
+    type: str = "image"
+    id: str = ""
+    file: str = ""                  # file name in the shared Images folder
+    x: float = 0.5
+    y: float = 0.5
+    width: float = 0.15             # fraction of the crop width
+    rotation: float = 0.0
+    outline: Outline = field(default_factory=Outline)
+    visible: bool = True
+    brand_logo: bool = False        # internal: always shows the brand kit's current logo
+    extra: dict = field(default_factory=dict)
+
+    @classmethod
+    def children(cls):
+        return {"outline": Outline}
+
+
+def layer_from_dict(d: Any):
+    """A TextLayer or ImageLayer; any other layer type is kept as a plain dict."""
+    if not isinstance(d, dict):
+        return None
+    if d.get("type") == "text":
+        return TextLayer.from_dict(d)
+    if d.get("type") == "image":
+        return ImageLayer.from_dict(d)
+    return copy.deepcopy(d)
+
+
+@dataclass
+class Border(Record):
+    """ModShot-only frame. Lengths are fractions of the crop height."""
+    enabled: bool = False
+    color: str = "#FFFFFF"
+    width: float = 0.012
+    inset: float = 0.0
+    radius: float = 0.0
+    extra: dict = field(default_factory=dict)
+
+
+@dataclass
+class Layout(Record):
+    """Everything drawn over one picture. `layers` is back to front."""
+    layers: list = field(default_factory=list)
+    border: Border = field(default_factory=Border)
+    banner_join: bool = True
+    preset: str = ""
+    extra: dict = field(default_factory=dict)
+
+    @classmethod
+    def children(cls):
+        return {"border": Border}
+
+    def _read_list(self, key, value):
+        if key == "layers":
+            return [x for x in (layer_from_dict(d) for d in value) if x is not None]
+        return super()._read_list(key, value)
+
+    def drawable(self) -> list[tuple[int, Any]]:
+        """(index, layer) for text and image layers, back to front."""
+        return [(i, l) for i, l in enumerate(self.layers) if isinstance(l, (TextLayer, ImageLayer))]
+
+    def set_name(self, name: str) -> None:
+        for _, layer in self.drawable():
+            if isinstance(layer, TextLayer) and layer.follow_name:
+                layer.text = name
+
+    def bring_to_front(self, index: int) -> int:
+        self.layers.append(self.layers.pop(index))
+        return len(self.layers) - 1
+
+    def send_to_back(self, index: int) -> int:
+        self.layers.insert(0, self.layers.pop(index))
+        return 0
+
+
+# ---------------------------------------------------------------------------
+# Crop
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Crop(Record):
+    """Fractions of the source picture. w <= 0 means "the default for the format"."""
+    x: float = 0.0
+    y: float = 0.0
+    w: float = 0.0
+    h: float = 0.0
+    extra: dict = field(default_factory=dict)
+
     @property
-    def aspect(self) -> float:
-        return self.export.width / max(1, self.export.height)
+    def is_default(self) -> bool:
+        return self.w <= 0 or self.h <= 0
+
+
+MIN_CROP = 1 / 8    # zoom in at most 8x
+
+
+def default_crop(src_w: int, src_h: int, aspect: float) -> Crop:
+    """The largest centred crop of `aspect` (output width / height)."""
+    if src_w / src_h > aspect:          # source is wider: full height
+        w = (src_h * aspect) / src_w
+        return Crop(x=(1 - w) / 2, y=0.0, w=w, h=1.0)
+    h = (src_w / aspect) / src_h
+    return Crop(x=0.0, y=(1 - h) / 2, w=1.0, h=h)
+
+
+def fit_crop(crop: Crop, src_w: int, src_h: int, aspect: float) -> Crop:
+    """A valid crop: right aspect, within the picture, at most 8x zoom. The
+    centre and height are kept where possible."""
+    full = default_crop(src_w, src_h, aspect)
+    if crop.is_default:
+        return full
+    scale = max(MIN_CROP, min(1.0, crop.h / full.h))
+    w, h = full.w * scale, full.h * scale
+    cx, cy = crop.x + crop.w / 2, crop.y + crop.h / 2
+    x = min(max(cx - w / 2, 0.0), 1.0 - w)
+    y = min(max(cy - h / 2, 0.0), 1.0 - h)
+    return Crop(x=x, y=y, w=w, h=h, extra=copy.deepcopy(crop.extra))
+
+
+def zoom_crop(crop: Crop, factor: float, src_w: int, src_h: int, aspect: float,
+              about: tuple[float, float] = (0.5, 0.5)) -> Crop:
+    """Zoom in (factor > 1) or out around a point given as a fraction of the crop."""
+    c = fit_crop(crop, src_w, src_h, aspect)
+    px, py = c.x + c.w * about[0], c.y + c.h * about[1]
+    w, h = c.w / factor, c.h / factor
+    out = Crop(x=px - w * about[0], y=py - h * about[1], w=w, h=h, extra=c.extra)
+    return fit_crop(out, src_w, src_h, aspect)
+
+
+def pan_crop(crop: Crop, dx: float, dy: float, src_w: int, src_h: int, aspect: float) -> Crop:
+    """Move the picture by (dx, dy), fractions of the crop size: dragging the picture
+    right moves the crop left."""
+    c = fit_crop(crop, src_w, src_h, aspect)
+    out = Crop(x=c.x - dx * c.w, y=c.y - dy * c.h, w=c.w, h=c.h, extra=c.extra)
+    return fit_crop(out, src_w, src_h, aspect)
+
+
+def crop_box(crop: Crop, src_w: int, src_h: int) -> tuple[float, float, float, float]:
+    return crop.x * src_w, crop.y * src_h, (crop.x + crop.w) * src_w, (crop.y + crop.h) * src_h
 
 
 # ---------------------------------------------------------------------------
-# Remembered style (what carries over from one thumbnail to the next)
+# Brand kit (global defaults)
 # ---------------------------------------------------------------------------
 
-def remembered_style(project: ThumbnailProject, include_text_style: bool) -> dict:
-    """What is saved between sessions: logos, text effects, border (+ text style if asked)."""
-    style: dict[str, Any] = {
-        "logos": [asdict(l) for l in project.logos],
-        "border": asdict(project.border),
-        "banner_join": project.banner_join,
-    }
-    if project.lines:
-        first = project.lines[0]
-        style["text_effects"] = asdict(first.effects)
-        style["text_pos"] = [first.cx, first.cy]
-        if include_text_style:
-            style["text_style"] = {"font_key": first.font_key, "size_pct": first.size_pct,
-                                   "color": first.color}
-    return style
+@dataclass
+class CaptionStyle(Record):
+    mode: str = "strip"             # "strip" along the bottom or "over" the image
+    size: float = 0.045
+    color: str = "#FFFFFF"
+    strip_color: str = "#000000"
+    strip_opacity: float = 0.6
+    align: str = "left"
+    extra: dict = field(default_factory=dict)
 
 
-def new_project(style: dict | None, default_font: str, include_text_style: bool) -> ThumbnailProject:
-    """A fresh thumbnail: remembered style applied, export reset to the CS2 defaults."""
-    style = style or {}
-    p = ThumbnailProject()
-    p.logos = [LogoLayer.from_dict(d) for d in style.get("logos", [])]
-    p.border = Border.from_dict(style.get("border"))
-    p.banner_join = bool(style.get("banner_join", True))
-    line = TextLine(follow_name=True, font_key=default_font)
-    line.effects = TextEffects.from_dict(style.get("text_effects"))
-    pos = style.get("text_pos")
-    if pos and len(pos) == 2:
-        line.cx, line.cy = float(pos[0]), float(pos[1])
-    ts = style.get("text_style") if include_text_style else None
-    if ts:
-        line.font_key = ts.get("font_key") or default_font
-        line.size_pct = ts.get("size_pct", line.size_pct)
-        line.color = ts.get("color", line.color)
-    p.lines = [line]
-    p.export = ExportSettings()
-    return p
+DEFAULT_COLOURS = ["#1B1D21", "#FFFFFF", "#FFD23F", "#2E86DE"]
+
+
+@dataclass
+class BrandKit(Record):
+    logo_file: str = ""             # file name in the shared Images folder
+    logo_outline: bool = True
+    logo_outline_color: str = "#FFFFFF"
+    logo_outline_width: float = 0.006
+    body_family: str = "Segoe UI"
+    body_style: str = "Semibold"
+    caption: CaptionStyle = field(default_factory=CaptionStyle)
+    colors: list = field(default_factory=lambda: list(DEFAULT_COLOURS))
+    extra: dict = field(default_factory=dict)
+
+    @classmethod
+    def children(cls):
+        return {"caption": CaptionStyle}
+
+    def _read_list(self, key, value):
+        if key == "colors":
+            return [c for c in value if isinstance(c, str) and c.startswith("#")][:8]
+        return super()._read_list(key, value)
 
 
 # ---------------------------------------------------------------------------
-# Style profiles (a saved brand look: logos, text lines, effects, border)
+# A mod project
 # ---------------------------------------------------------------------------
 
-def profile_style(project: ThumbnailProject) -> dict:
-    """Everything that makes up a brand look, without the map-specific parts.
+@dataclass
+class Picture(Record):
+    shot: str = ""                  # absolute path of the screenshot
+    crop: Crop = field(default_factory=Crop)
+    boost: float = 0.0              # picture boost, 0..1 (saturation and contrast)
+    extra: dict = field(default_factory=dict)
 
-    Lines that follow the map/asset name are stored without their text; other
-    lines (e.g. "Netherlands Region Packs") keep their text.
-    """
-    lines = []
-    for line in project.lines:
-        d = asdict(line)
-        if line.follow_name:
-            d["text"] = ""
-        lines.append(d)
-    return {
-        "logos": [asdict(l) for l in project.logos],
-        "border": asdict(project.border),
-        "banner_join": project.banner_join,
-        "lines": lines,
-    }
+    @classmethod
+    def children(cls):
+        return {"crop": Crop}
 
 
-def apply_profile(project: ThumbnailProject, style: dict, default_font: str = "") -> None:
-    """Apply a profile's look to a project (in place). The screenshot, crop,
-    name and export settings stay as they are."""
-    project.logos = [LogoLayer.from_dict(d) for d in style.get("logos", [])]
-    project.border = Border.from_dict(style.get("border"))
-    project.banner_join = bool(style.get("banner_join", True))
-    if "lines" in style:
-        lines = [TextLine.from_dict(d) for d in style["lines"]]
-        for line in lines:
-            if line.follow_name:
-                line.text = project.name
-            if not line.font_key:
-                line.font_key = default_font
-        project.lines = lines
+@dataclass
+class PreviewItem(Record):
+    id: str = ""
+    shot: str = ""
+    crop: Crop = field(default_factory=Crop)
+    boost: float = 0.0
+    kind: str = "plain"             # "branded", "caption" or "plain"
+    caption: str = ""
+    extra: dict = field(default_factory=dict)
+
+    @classmethod
+    def children(cls):
+        return {"crop": Crop}
 
 
-def layer_order(project: ThumbnailProject) -> list[tuple[str, int, object]]:
-    """All text lines and logos, back to front: [("text"|"logo", index, layer)]."""
-    items = [("text", i, l) for i, l in enumerate(project.lines)]
-    items += [("logo", i, l) for i, l in enumerate(project.logos)]
-    return sorted(items, key=lambda it: (it[2].z, 0 if it[0] == "text" else 1, it[1]))
+@dataclass
+class ExportPrefs(Record):
+    thumb_fmt: str = "png"
+    thumb_size: int = 1024
+    preview_fmt: str = "jpg"
+    preview_w: int = 1920           # 0 = the screenshot's own size
+    preview_h: int = 1080
+    jpg_auto: bool = True           # highest quality under 2 MB
+    jpg_quality: int = 92
+    extra: dict = field(default_factory=dict)
 
 
-def bring_to_front(project: ThumbnailProject, layer) -> None:
-    layer.z = max([l.z for l in project.lines] + [l.z for l in project.logos] + [0]) + 1
+PROJECT_VERSION = 1
 
 
-def send_to_back(project: ThumbnailProject, layer) -> None:
-    layer.z = min([l.z for l in project.lines] + [l.z for l in project.logos] + [0]) - 1
+@dataclass
+class ModProject(Record):
+    format_version: int = PROJECT_VERSION
+    id: str = ""
+    name: str = ""
+    kind: str = "map"               # "map" or "asset": only changes defaults
+    title_family: str = ""
+    title_style: str = "Regular"
+    accent: str = ""                # optional, "#RRGGBB"
+    thumb: Picture = field(default_factory=Picture)
+    thumb_layout: Layout = field(default_factory=Layout)
+    branded: Layout = field(default_factory=Layout)      # the 16:9 branded preview layout
+    branded_linked: bool = True     # follows the thumbnail until edited
+    previews: list = field(default_factory=list)
+    caption_mode: str = "strip"
+    export: ExportPrefs = field(default_factory=ExportPrefs)
+    created: float = 0.0
+    modified: float = 0.0
+    extra: dict = field(default_factory=dict)
+
+    @classmethod
+    def children(cls):
+        return {"thumb": Picture, "thumb_layout": Layout, "branded": Layout, "export": ExportPrefs}
+
+    def _read_list(self, key, value):
+        if key == "previews":
+            return [PreviewItem.from_dict(d) for d in value if isinstance(d, dict)][:MAX_PREVIEWS]
+        return super()._read_list(key, value)
+
+    # -- name and title font ------------------------------------------------
+    def set_name(self, name: str) -> None:
+        self.name = name
+        self.thumb_layout.set_name(name)
+        self.branded.set_name(name)
+
+    def set_title_font(self, family: str, style: str) -> None:
+        self.title_family, self.title_style = family, style or "Regular"
+        for layout in (self.thumb_layout, self.branded):
+            for _, layer in layout.drawable():
+                if isinstance(layer, TextLayer) and layer.role == "title":
+                    layer.font_family, layer.font_style = self.title_family, self.title_style
+
+    # -- previews -------------------------------------------------------------
+    def can_add_preview(self) -> bool:
+        return len(self.previews) < MAX_PREVIEWS
+
+    def add_preview(self, shot: str) -> PreviewItem | None:
+        """New previews: the first is Branded (the hero), the rest Plain."""
+        if not self.can_add_preview():
+            return None
+        item = PreviewItem(id=new_id(), shot=shot, kind="plain" if self.previews else "branded")
+        self.previews.append(item)
+        return item
+
+    def remove_preview(self, item_id: str) -> None:
+        self.previews = [p for p in self.previews if p.id != item_id]
+
+    def move_preview(self, src: int, dst: int) -> None:
+        if 0 <= src < len(self.previews):
+            item = self.previews.pop(src)
+            self.previews.insert(max(0, min(dst, len(self.previews))), item)
+
+    def brand_all(self) -> None:
+        for p in self.previews:
+            p.kind = "branded"
+
+    def touch(self) -> None:
+        now = time.time()
+        self.created = self.created or now
+        self.modified = now
 
 
 def snap_angle(angle: float, free: bool = False, step: float = 5.0) -> float:

@@ -173,9 +173,23 @@ class FontResolver:
     def __init__(self, fonts: dict[str, list]):
         self.fonts = fonts
         self._cache: dict[tuple, object] = {}
+        self._keys: dict[tuple[str, str], tuple[str, str]] = {}
 
     def copy(self) -> "FontResolver":
         return FontResolver(self.fonts)
+
+    def lookup(self, family: str, style: str = "Regular") -> tuple[str, str]:
+        """(display name, how) for a family + style, as `resolve` (cached)."""
+        k = (family or "", style or "Regular")
+        hit = self._keys.get(k)
+        if hit is None:
+            hit = resolve(self.fonts, *k) if self.fonts else ("", "default")
+            self._keys[k] = hit
+        return hit
+
+    def get_family(self, family: str, style: str, px: float):
+        """A Pillow font for a family + style, with the shared fallback rules."""
+        return self.get(self.lookup(family, style)[0], px)
 
     def get(self, key: str, px: float):
         px = max(4, int(round(px)))

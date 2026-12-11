@@ -76,9 +76,9 @@ def encode(img: Image.Image, fmt: str, auto_quality: bool = True, quality: int =
 
 
 def write_file(path: Path, data: bytes) -> None:
-    """Write atomically so a crash never leaves half a file behind."""
+    """Write safely: <name>.tmp first, then rename, so a crash never leaves half a file."""
     path = Path(path)
-    tmp = path.with_suffix(path.suffix + ".part")
+    tmp = path.with_name(path.name + ".tmp")
     with open(tmp, "wb") as fh:
         fh.write(data)
     os.replace(tmp, path)

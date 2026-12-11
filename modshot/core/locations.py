@@ -1,8 +1,8 @@
-"""The shared locations file used with the Video Thumbnail Overlay mod.
+"""The shared locations file used with the Photo Mode Overlay mod.
 
 Both apps read and write:
   %USERPROFILE%\\AppData\\LocalLow\\Colossal Order\\Cities Skylines II\\ModsData\\
-      Video Thumbnail Overlay\\locations.json
+      Photo Mode Overlay\\locations.json
 holding the screenshots folder and the data folder (Presets + Images).
 See the shared file formats spec.
 """
@@ -15,7 +15,7 @@ from pathlib import Path
 from .. import APP_NAME, VERSION
 
 FORMAT_VERSION = 1
-MOD_FOLDER = "Video Thumbnail Overlay"   # fixed: never follows the mod's display name
+MOD_FOLDER = "Photo Mode Overlay"   # format version 2 folder name; the old one is never read
 LOGO_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 
 
@@ -57,7 +57,7 @@ def _known_documents() -> Path | None:
 
 def documents_dir() -> Path:
     """The user's real Documents folder, as Windows reports it (it may be moved,
-    e.g. into OneDrive). Same lookup as the Video Thumbnail Overlay mod."""
+    e.g. into OneDrive). Same lookup as the Photo Mode Overlay mod."""
     if os.name == "nt":
         try:
             found = _known_documents()
@@ -86,7 +86,7 @@ def game_installed() -> bool:
 
 
 TOO_NEW_MESSAGE = ("The shared folder settings (locations.json) were saved by a newer version of "
-                   "Video Thumbnail Overlay or ModShot. ModShot will use its own folder settings and "
+                   "Photo Mode Overlay or ModShot. ModShot will use its own folder settings and "
                    "won't change that file. Update ModShot to share folders again.")
 
 
@@ -149,7 +149,7 @@ OLD_IMAGES = "Logos"      # name used in early drafts of the shared spec
 
 
 def migrate_images_dir(data_dir: str | Path) -> None:
-    """Rename an old Logos\ folder to Images\ (only if there's no Images\ yet)."""
+    r"""Rename an old Logos\ folder to Images\ (only if there's no Images\ yet)."""
     old, new = Path(data_dir) / OLD_IMAGES, Path(data_dir) / IMAGES
     if old.is_dir() and not new.exists():
         try:
@@ -174,7 +174,7 @@ def presets_dir(data_dir: str | Path) -> Path:
 
 
 def list_shared_logos(data_dir: str | Path | None) -> list[Path]:
-    """Images in the shared folder. Reads Images\ first, then an old Logos\ folder
+    r"""Images in the shared folder. Reads Images\ first, then an old Logos\ folder
     if one is still there; a file name found in both counts once."""
     if not data_dir:
         return []
