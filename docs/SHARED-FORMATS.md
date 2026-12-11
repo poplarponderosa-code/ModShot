@@ -13,8 +13,7 @@ Video Thumbnail Overlay is now **Photo Mode Overlay** (PMO). It frames shots for
 **Folders**
 
 - `locations.json` moves to `ModsData\Photo Mode Overlay\locations.json`. The default data folder becomes `Documents\Photo Mode Overlay\`, holding `Presets\` and `Images\`.
-- **First run:** if the new folders don't exist, PMO checks for the old `Video Thumbnail Overlay` ones. If they exist, it moves them across once (the data folder only if it's still the old default; a folder the user picked stays where it is) and updates `locations.json`. If not, it creates the new folders.
-- **ModShot** looks in `ModsData\Photo Mode Overlay\` first and falls back to the old folder. If neither exists, it creates the new one.
+- **ModShot** looks in `ModsData\Photo Mode Overlay\`. If it doesn't exist, ModShot creates it. Neither app looks for or moves the old Video Thumbnail Overlay folders.
 
 **Names (both apps)**
 
@@ -30,12 +29,12 @@ Video Thumbnail Overlay is now **Photo Mode Overlay** (PMO). It frames shots for
 | File | Example | Required |
 | --- | --- | --- |
 | Clean shot: the full 16:9 frame, no overlays | `Shot_Thumb_Riverbend_2026-12-03_143205.png` | Yes |
-| Layout | `Shot_Thumb_Riverbend_2026-12-03_143205.json` | Yes |
+| Layout | `Shot_Thumb_Riverbend_2026-12-03_143205.json` | When layout files are on in PMO (always when ModShot makes the shot) |
 | Rough preview: cropped to the format, overlays drawn | `Shot_Thumb_Riverbend_2026-12-03_143205_preview.jpg` | No (on by default) |
 | Cropped copy: clean, cropped to the format | `Shot_Thumb_Riverbend_2026-12-03_143205_crop.png` | No (off by default) |
 
 - The clean shot is always the full 16:9 frame, even for Thumb. The crop lives in the layout file, so ModShot can move it later and one shot can serve as both a thumbnail and a preview.
-- The layout file is always saved.
+- The layout file is saved when the player has turned on layout files in PMO ("Save layout files (for ModShot)", off by default; the first launch asks "Do you use ModShot?" and turns it on). A Shot\_ PNG with no .json is a normal, complete shot: its format and name come from the file name, it has no layers, and its crop is the default for the format (centred 1:1 for Thumb, the full frame for Preview and YouTube). When ModShot saves edits to such a shot, it writes the .json. If an app sees a PNG before its .json, it picks the layout up on its next rescan.
 - Every file is written as `<file>.tmp` and then renamed. The `.json` is written last.
 - Grouping removes the extension and a trailing `_preview` or `_crop`. `_final.png` from 0.3.0 is retired.
 
@@ -45,7 +44,20 @@ Video Thumbnail Overlay is now **Photo Mode Overlay** (PMO). It frames shots for
 - `crop`: `{ "x", "y", "w", "h" }`, fractions of the clean frame. A centred Thumb on a 16:9 frame is `{ "x": 0.21875, "y": 0, "w": 0.5625, "h": 1 }`; Preview and YouTube are `{ "x": 0, "y": 0, "w": 1, "h": 1 }`.
 - **Layers are relative to the crop**, not the full frame: `x` and `y` are fractions of the crop's width and height, and lengths (text size, outlines, shadows) are fractions of the crop's height. An image layer's width stays a fraction of the crop's width, as in format 1. If the crop moves in ModShot, the text and logo move with it and stay inside the image. For Thumb the crop's height equals the frame's, so sizes match.
 - `overlays` replaces `guides`: `{ "guides": "thirds", "margins": true, "margin_pct": 5, "crop_tint": true, "crop_tint_opacity": 0.6, "logo_text": true, "timestamp_zone": true, "pdx_badge": true, "loading_screen": false }`. Rows that don't apply to the format are left out. Readers ignore overlay keys they don't know (and keep them on re-save). `pdx_badge` (Thumb only, on by default): the round PDX Mods badge in the game's Select Map grid, bottom-right corner, 20% of the crop's width by 20% of its height. `loading_screen` (Preview only, off by default; for maps): the map loading screen, where the preview fills the screen heavily blurred. Its zones, as fractions of the crop: game logo, "LOADING…" and spinner at x 41–59%, y 9–80%; tip box at x 30–70%, y 82–96% (sized for a long tip). Both apps draw these zones at exactly these sizes, like the timestamp zone. Readers still accept a format-1 `guides` object.
+- **Guides (`overlays.guides`), confirmed from PMO's code:**
+  - A string: `"thirds"`, `"centre"` (British spelling), `"golden"`, `"diagonals"` or `"none"`. Guides off is written as `"none"`; the key is always present, never `false`, `null` or left out. Readers treat any other value as `"thirds"`.
+  - Lines are drawn inside the crop, positions as fractions of the crop's width (x) and height (y). Each line is centred on its position and spans the crop's full height (vertical) or width (horizontal). `thirds`: x 1/3, 2/3; y 1/3, 2/3. `centre`: x 0.5; y 0.5. `golden`: x 0.382, 0.618; y 0.382, 0.618. `diagonals`: the crop's two corner-to-corner lines (in Thumb, the square's corners).
+  - Style, the same for every format: solid white `rgba(255,255,255,0.75)`, 2 screen px thick at 100% UI scale, not scaled with the image.
+  - Margins (`margins`, `margin_pct` 0–25, default 5): solid 2 px green `rgba(123,216,143,0.9)` lines inset `margin_pct`% of the crop's width and height, drawn just inside the inset edge.
+  - Drawing order inside the crop: layers, then zones (timestamp, PDX badge, loading screen), then guides and margins on top. Guides and margins never appear in any saved image, including the rough preview.
+  - Default for every format: `"thirds"`. PMO keeps one guide setting for all three formats.
+  - Reading a format-1 `guides` object (ModShot only; PMO never reads one back and doesn't carry it into format-2 files): `thirds: true` → `"thirds"`, else `centre: true` → `"centre"`, else `"none"`; `safe_margin`/`safe_margin_pct` → `margins`/`margin_pct`; `timestamp_zone` → `timestamp_zone`.
 - `map_name` keeps its key and holds the Name field (it may be `""`). Text layers with `follow_name` show it.
+- **ModShot-only text layer fields** (format 2; PMO ignores them and keeps them on re-save, like `banner`):
+  - `letter_spacing`: extra space between letters as a fraction of the text size; default `0`.
+  - `all_caps`: `true` shows the text in capitals without changing `text`; default `false`.
+  - `banner` gains `"per_line": true|false` (one box per line, stacked with no gap; default `false`) and `"pad_x"`, `"pad_y"` (padding as fractions of the text size; defaults keep the current look).
+  - PMO's preview in the game may look slightly narrower or in lower case when these are set; that's expected.
 - An app that sees `format_version` 2 and only knows 1 shows "update needed" and leaves the file alone.
 
 **Presets and backup**
@@ -69,7 +81,7 @@ Both apps find each other's folders through one small file at:
 
 `%USERPROFILE%\AppData\LocalLow\Colossal Order\Cities Skylines II\ModsData\Video Thumbnail Overlay\locations.json`
 
-This was the format-1 location. From format version 2 the file is at `ModsData\Photo Mode Overlay\locations.json`, and the old `Video Thumbnail Overlay` folder is moved across once (see Folders under Format version 2).
+This was the format-1 location. From format version 2 the file is at `ModsData\Photo Mode Overlay\locations.json`.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -191,7 +203,7 @@ A missing image file shows a placeholder box with the file name; the layout stil
 
 Images are logos or any other graphic placed on a thumbnail (the folder was called `Logos\` in early drafts). An app that finds `<data_dir>\Logos\` and no `Images\` renames it to `Images\`; if both exist, it reads both, `Images\` first.
 
-- PNG with transparency recommended; JPG allowed. At least 512 px wide keeps them sharp.
+- Both apps accept only PNG, JPG or WebP files of 20 MB or less whose contents are checked to really be an image; anything else is skipped with a warning (in a layout it shows the missing-image placeholder). PNG with transparency recommended. At least 512 px wide keeps them sharp.
 - Layouts and presets refer to images by **file name only**, so renaming an image file breaks the link (it then shows the missing-image placeholder).
 - Outlines are a layer setting, never baked into the image file.
 - Both apps have an **Open images folder** button (opens File Explorer) and a **Refresh** button.

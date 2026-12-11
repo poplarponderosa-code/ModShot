@@ -96,8 +96,9 @@ Start with **New Mod** and a **Map / Asset** switch. The switch only changes def
 
 1. **Phase 1 — Brand kit and Mod mode:** first-run setup, brand kit, New Mod, thumbnail and previews, style presets, automatic names, autosave, format-driven export.
 2. **Phase 2 — Library:** reading the Screenshots folder, Import, opening shots in the right mode, marking shots as used, plus whichever Screenshot Manager tools stay.
-3. **Phase 3 — YouTube mode and shared formats:** YouTube mode, "Use title style from…", `Shot_` names, layout `format_version` 2, the Photo Mode Overlay folders, Back up / Restore.
+3. **Phase 3 — YouTube mode and shared formats:** YouTube mode, "Use title style from…", `Shot_` names, layout `format_version` 2, the Photo Mode Overlay folders, shapes, spotlight and split layouts (see Phase 3 additions), Back up / Restore.
 4. **Phase 4 — Polish:** real-size preview, "where it appears", export checks, onboarding.
+5. **Phase 5 — Split shots in the game (later, with Photo Mode Overlay):** ModShot exports a half-finished split thumbnail as a full-size **reference image**: the filled slots as they'll look, and the empty slot transparent. Photo Mode Overlay shows that image over the game view, filling the screen, so you line up the next shot through the empty slot. The capture is saved as a normal full-frame shot, and ModShot drops it into the slot in the same place it was lined up. PMO only needs a "show a reference image" overlay with an opacity setting, hidden when capturing. Needs agreeing with PMO before it's built.
 
 **Phase 1 details (decided)**
 
@@ -106,6 +107,27 @@ Start with **New Mod** and a **Map / Asset** switch. The switch only changes def
 - **Style presets:** **Clean** (logo with white outline; title with outline and soft shadow), **Banner** (title on a semi-transparent band across the image, plus the logo) and **Framed** (Clean plus a thin border). Each can be adjusted after picking.
 - **Start from scratch:** a button that starts a new style from a blank base (no effects) instead of a preset, which can then be saved as the user's own preset.
 - **Who builds:** Claude Code, working in the ModShot repo on the `v2` branch, following `CLAUDE.md` and `docs/`.
+- **Name field placeholder:** use invented names only: "e.g. Pine Harbour or Garden Benches" (not real published maps or assets).
+- **Image rules (shared with PMO):** images for logos and graphics (the shared `Images\` folder, and anything added to it) must be PNG, JPG or WebP, 20 MB or less, and checked to really be an image; others are refused with a short message. This doesn't apply to screenshots.
+- **Guides:** draw `overlays.guides` values as listed in the shared formats doc (thirds, centre, golden, diagonals, none, plus green margins), at the same positions and style as PMO. Any value ModShot doesn't know is treated as thirds, as PMO does.
+
+**Phase 1 additions: label-style titles** (from a reference thumbnail: spaced capitals, each line on its own solid box)
+
+- **Letter spacing:** a slider on text layers, 0 = normal. Saved as `letter_spacing`, a ModShot-only field PMO keeps but doesn't draw.
+- **ALL CAPS:** a switch that shows the text in capitals without retyping it, so a title that follows the name still comes out in caps. Saved as `all_caps`, ModShot-only like letter spacing.
+- **Banner per line:** a "Banner: whole block / each line" switch. With "each line", every line gets a box sized to that line, and the boxes stack with no gap.
+- **Banner padding per side:** separate left/right and top/bottom padding.
+- **Label preset:** bold sans-serif in caps, wide letter spacing, a solid box on each line with dark text, left-aligned in the top-left. Joins Clean, Banner and Framed.
+- **Picture boost:** a small saturation and contrast slider for the screenshot.
+
+**Phase 3 additions: shapes, spotlight and split layouts** (from a reference YouTube thumbnail with a curved arrow and a darkened surround)
+
+- **Shapes:** a small built-in set (curved arrow, straight arrow, circle, underline, map pin), placed like a logo: move, resize, rotate, flip, a fill colour, and the same outline as images. No drawing tools.
+- **Spotlight:** one slider with the picture settings (next to picture boost) that darkens the picture's edges around a point you drag onto the subject.
+- **Left out on purpose:** outlining or cutting out a subject (e.g. an island). That needs selection and masking tools. Do it in an image editor and bring the result in with Import.
+- **Shared format:** no change for now. ModShot copies a shape's image into the shared `Images\` folder the first time it's used, so PMO shows it (in its own colour) instead of a missing-image box. The fill colour and spotlight are ModShot-only fields that PMO keeps on re-save. Tell PMO only if that turns out not to be enough.
+- **Split layouts (YouTube mode):** several screenshots in one thumbnail, picked from a short list rather than built by hand: **Single**, **Split in two** (straight or slanted line), **Strips** (3, 4 or 5 vertical slices) and **Grid** (2 × 2). Click a slot to pick its screenshot, drag inside it to reposition and scroll to zoom. The dividing lines share one colour and thickness. Text, images and shapes sit on top as usual. Saved as a ModShot YouTube project, like mod projects; a shot from the game is still one picture with one layout, so the shared format doesn't change.
+- **Colour for each line of text** (optional, small): lets one text block use a different colour per line (e.g. white title, yellow subtitle) instead of two layers. A ModShot-only field PMO keeps on re-save.
 
 Each phase ends with a build to try on Windows before the next starts.
 
@@ -121,7 +143,7 @@ Each phase ends with a build to try on Windows before the next starts.
 - [x] **Update banner:** the 2.0 release notes say "2.0 starts fresh: presets and settings from 1.x don't carry over."
 - [x] **Old files:** existing `YTShot_` shots stay readable as format-1 layouts in both apps (shared doc).
 - [x] **New names and format:** new captures are `Shot_<Format>_<Name>_<YYYY-MM-DD>_<HHMMSS>` with layout `format_version` 2, from both PMO and ModShot (shared doc).
-- [x] **Shared folders:** renamed to Photo Mode Overlay. ModShot looks in `ModsData\Photo Mode Overlay\` first, falls back to the old folder, and creates the new one if neither exists.
+- [x] **Shared folders:** renamed to Photo Mode Overlay. ModShot looks in `ModsData\Photo Mode Overlay\` and creates it if it doesn't exist. There is no fallback to, or move from, the old Video Thumbnail Overlay folders.
 - [x] **Backup:** each app backs up only its own settings; either can restore the shared Presets and Images.
 - [x] **Release order:** Photo Mode Overlay 2.0 and ModShot 2.0 launch together, so there's no ModShot 1.9.1.
 
