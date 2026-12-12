@@ -16,9 +16,9 @@ from ..core import guides as guide_rules
 from ..core import images as image_rules
 from ..core import layout as shared
 from ..core import styles
-from ..core.model import ImageLayer, Outline, TextLayer
+from ..core.model import TONE_FIELDS, ImageLayer, Outline, TextLayer
 from .widgets import (ColorButton, Collapsible, FlowLayout, FontCombo, NumberBox, RotationRow, Segmented,
-                      SliderRow, SwitchRow, hline, label)
+                      SliderRow, SwitchRow, ToggleSwitch, hline, label)
 
 
 class Section(QFrame):
@@ -91,11 +91,18 @@ class PictureSection(Section):
             row.valueChanged.connect(lambda v, k=key: self._tone(k, v / 50))
             self.advanced.add(row)
         self.add(self.advanced)
+        row = QHBoxLayout()
+        self.reset_tone = QPushButton("Reset")
+        self.reset_tone.setToolTip("Set picture boost, brightness, contrast and saturation back to their "
+                                   "defaults (unchanged picture)")
+        self.reset_tone.clicked.connect(editor.reset_tone)
+        row.addWidget(self.reset_tone)
         self.boost_all = QPushButton("Use on every image")
         self.boost_all.setToolTip("Copy the picture boost and Advanced settings to the Preview Image and every "
                                   "Screenshot (not the thumbnail)")
         self.boost_all.clicked.connect(editor.boost_all_previews)
-        self.add(self.boost_all)
+        row.addWidget(self.boost_all, 1)
+        self.add(row)
 
     def load(self):
         pic = self.ed.current_picture()
@@ -105,6 +112,7 @@ class PictureSection(Section):
                          ("saturation", self.saturation)):
             row.set_value(int(round((getattr(pic, key) if pic else 0) * 50)))
         self.boost_all.setVisible(self.ed.current[0] == "preview")
+        self.reset_tone.setEnabled(bool(pic) and any(getattr(pic, k) for k in TONE_FIELDS))
 
     def _tone(self, key, value):
         pic = self.ed.current_picture()
@@ -752,42 +760,54 @@ class ImageSection(Section):
 
 
 # ---------------------------------------------------------------------------
-# Guides and margins (one app-wide setting, like Photo Mode Overlay's)
+# Guides and margins (one app-wide setting, like Photo Mode Overlay's), shown in
+# the bar above the canvas: each switch with its choice right beside it.
 # ---------------------------------------------------------------------------
 
-class GuidesSection(Section):
+class GuidesBar(QWidget):
     def __init__(self, editor, parent=None):
-        super().__init__("Guides", parent)
+        super().__init__(parent)
         self.ed = editor
+        self._loading = False
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(6)
+        tip = "Lines to help you place things. They're never in the exported images."
+        g_label = QLabel("Guides")
+        g_label.setToolTip(tip)
+        self.guides = ToggleSwitch(True, "Guides")
+        self.guides.setToolTip(tip)
+        self.guides.toggled.connect(self._on)
         self.type = QComboBox()
         self.type.setAccessibleName("Guide type")
-        self.type.setMinimumWidth(140)
+        self.type.setToolTip("Which guides to show")
         for kind in guide_rules.TYPES:
             self.type.addItem(guide_rules.NAMES[kind], kind)
         self.type.activated.connect(lambda _i: self._type(self.type.currentData()))
-        self.guides = SwitchRow("Guides", True, [self.type])
-        self.guides.setToolTip("Lines to help you place things. They're never in the exported images.")
-        self.guides.switch.toggled.connect(self._on)
-        self.add(self.guides)
+        m_tip = "Green lines inset from the edges: keep important things inside them"
+        m_label = QLabel("Margins")
+        m_label.setToolTip(m_tip)
+        self.margins = ToggleSwitch(False, "Margins")
+        self.margins.setToolTip(m_tip)
+        self.margins.toggled.connect(self._margins)
         self.pct = NumberBox(0, 25, " %", "Margin size")
-        self.pct.setFixedWidth(70)
+        self.pct.setFixedWidth(64)
         self.pct.setToolTip("Margin size: % of the width and height, from each edge")
         self.pct.committed.connect(self._pct)
-        self.margins = SwitchRow("Margins", False, [self.pct])
-        self.margins.setToolTip("Green lines inset from the edges: keep important things inside them")
-        self.margins.switch.toggled.connect(self._margins)
-        self.add(self.margins)
-        self.add(label("Dragged text and images snap to the guides, the margins and equal distances from the "
-                       "edges. Hold Alt to drag without snapping.", muted=True, wrap=True))
+        for w in (g_label, self.guides, self.type):
+            lay.addWidget(w)
+        lay.addSpacing(14)
+        for w in (m_label, self.margins, self.pct):
+            lay.addWidget(w)
 
     def load(self):
         g = self.ed.ctx.settings.guides
         self._loading = True
         on = guide_rules.is_on(g)
-        self.guides.switch.setChecked(on)
+        self.guides.setChecked(on)
         self.type.setCurrentIndex(max(0, self.type.findData(guide_rules.current_type(g))))
         self.type.setEnabled(on)
-        self.margins.switch.setChecked(bool(g.get("margins")))
+        self.margins.setChecked(bool(g.get("margins")))
         self.pct.set_quiet(int(g.get("margin_pct", 5)))
         self.pct.setEnabled(bool(g.get("margins")))
         self._loading = False

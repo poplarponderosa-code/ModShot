@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PIL import Image
-from PySide6.QtCore import (QEvent, QObject, QPoint, QPropertyAnimation, QRect, QRectF, QSize, Qt,
+from PySide6.QtCore import (QEvent, QObject, QPoint, QPointF, QPropertyAnimation, QRect, QRectF, QSize, Qt,
                             Signal, Property)
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QApplication, QButtonGroup,
@@ -705,7 +705,8 @@ class FontCombo(QComboBox):
         while the list is open goes to the search box, which filters as you type."""
         if obj is self.lineEdit() and event.type() == QEvent.MouseButtonPress and \
                 event.button() == Qt.LeftButton:
-            self.showPopup()
+            if not self.view().isVisible():
+                self._press_arrow(event)
             return True
         if obj is self.view() and event.type() == QEvent.KeyPress and event.text().strip() and \
                 not event.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
@@ -715,6 +716,20 @@ class FontCombo(QComboBox):
             QApplication.sendEvent(self.lineEdit(), event)
             return True
         return super().eventFilter(obj, event)
+
+    def _press_arrow(self, event):
+        """Open the list the way a click on the arrow does. Calling showPopup() here
+        let the click's own mouse release land on the list and close it again; Qt
+        only guards against that when the press reaches the combo box itself."""
+        from PySide6.QtGui import QMouseEvent
+        from PySide6.QtWidgets import QStyle, QStyleOptionComboBox
+        opt = QStyleOptionComboBox()
+        self.initStyleOption(opt)
+        arrow = self.style().subControlRect(QStyle.CC_ComboBox, opt, QStyle.SC_ComboBoxArrow, self)
+        local = QPointF(arrow.center()) if arrow.isValid() else QPointF(self.width() - 10, self.height() / 2)
+        press = QMouseEvent(QEvent.MouseButtonPress, local, QPointF(self.mapToGlobal(local.toPoint())),
+                            Qt.LeftButton, Qt.LeftButton, event.modifiers())
+        QApplication.sendEvent(self, press)
 
     def _emit(self, *_):
         key = self.currentText()

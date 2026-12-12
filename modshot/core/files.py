@@ -32,6 +32,38 @@ def is_export_name(name: str) -> bool:
     return low.startswith(EXPORT_PREFIXES)
 
 
+# A format-2 capture file (shared formats doc): Shot_<Format>_<Name>_<YYYY-MM-DD>_<HHMMSS>,
+# maybe _2, _3 when the name was taken, then an optional _preview (rough preview, overlays
+# drawn) or _crop (clean cropped copy). The name part is optional and may hold underscores.
+_SHOT_RE = re.compile(r"^(?P<base>Shot_(?:Thumb|Preview|YouTube)_(?:.+_)?\d{4}-\d{2}-\d{2}_\d{6}(?:_\d+)?)"
+                      r"(?P<tail>_preview|_crop)?\.(?:png|jpe?g|json)$", re.I)
+_YTSHOT_TAILS = ("_preview", "_final")
+
+
+def capture_group(name: str) -> tuple[str, str] | None:
+    """(group key, tail) for capture files, else None. Files of one capture share the
+    key: the name without its extension and a trailing _preview or _crop (_preview or
+    _final for format-1 YTShot_ files). `tail` is "" for the clean shot itself."""
+    m = _SHOT_RE.match(name)
+    if m:
+        return m.group("base").lower(), (m.group("tail") or "").lower()
+    low = name.lower()
+    if low.startswith("ytshot_"):
+        stem = os.path.splitext(low)[0]
+        for tail in _YTSHOT_TAILS:
+            if stem.endswith(tail):
+                return stem[: -len(tail)], tail
+        return stem, ""
+    return None
+
+
+def is_capture_extra(name: str) -> bool:
+    """A rough preview or cropped copy of a capture: it belongs with its clean shot
+    and is never offered as a shot itself (it may have overlays drawn on it)."""
+    g = capture_group(name)
+    return bool(g and g[1])
+
+
 def file_created_time(st: os.stat_result) -> float:
     """Creation time from the file system (never parsed from the filename).
 

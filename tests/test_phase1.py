@@ -686,3 +686,19 @@ def test_filmstrip_drag_order():
     assert TileList.moved(ids, "a", 2) == ["b", "a", "c", "d"]
     assert TileList.moved(ids, "b", 1) == ids and TileList.moved(ids, "b", 2) == ids   # dropped in place
     assert TileList.moved(ids, "x", 0) == ids
+
+
+def test_capture_extras_group_with_their_shot():
+    from modshot.core import files
+    shot = "Shot_Thumb_Pine_Harbour_2026-12-03_143205"
+    assert files.capture_group(f"{shot}.png") == (shot.lower(), "")
+    assert files.capture_group(f"{shot}_preview.jpg") == (shot.lower(), "_preview")
+    assert files.capture_group(f"{shot}_crop.png") == (shot.lower(), "_crop")
+    assert files.capture_group("Shot_Preview_2026-12-03_143205_2_crop.PNG")[1] == "_crop"   # no name, _2
+    assert files.is_capture_extra(f"{shot}_preview.jpg") and files.is_capture_extra(f"{shot}_crop.png")
+    assert not files.is_capture_extra(f"{shot}.png")
+    # not captures: ordinary images keep showing, whatever they end with
+    for n in ("holiday_crop.png", "Shot_Thumb_pretty_crop.png", "Shot_Other_2026-12-03_143205_crop.png",
+              "01-October-20-18-07-01.png"):
+        assert not files.is_capture_extra(n), n
+    assert files.is_capture_extra("YTShot_Fernie_3_preview.jpg")

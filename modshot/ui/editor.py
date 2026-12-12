@@ -13,18 +13,17 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPus
                                QVBoxLayout, QWidget)
 
 from ..core import exporting
-from ..core import guides as guide_rules
 from ..core import layout as shared
 from ..core import projects, styles
 from ..core.history import History
-from ..core.model import (MAX_PREVIEWS, PREVIEW, PREVIEW_ASPECT, THUMB, THUMB_ASPECT, Crop, ImageLayer, Layout,
-                          ModProject, TextLayer, pan_crop, zoom_crop)
+from ..core.model import (MAX_PREVIEWS, PREVIEW, PREVIEW_ASPECT, THUMB, THUMB_ASPECT, TONE_FIELDS, Crop,
+                          ImageLayer, Layout, ModProject, TextLayer, pan_crop, zoom_crop)
 from ..core.render import make_proxy, render
 from . import icons
 from .canvas import Canvas, box_of
 from .context import AppContext
 from .filmstrip import Filmstrip, preview_menu, with_badge
-from .panels import (GuidesSection, ImageSection, LayersSection, PictureSection, PreviewSection, StyleSection,
+from .panels import (GuidesBar, ImageSection, LayersSection, PictureSection, PreviewSection, StyleSection,
                      TextSection, new_image_layer, new_text_layer)
 from .shot_picker import pick_shot, pick_shots
 from .widgets import KIND_TIPS, ColorButton, FontCombo, Segmented, UndoBar, icon_tool, label, pil_to_qimage
@@ -68,6 +67,7 @@ class ModEditor(QWidget):
         stage.addWidget(self._build_canvas_bar())
         self.canvas = Canvas()
         self.canvas.set_guides(ctx.settings.guides)
+        self.canvas.setToolTip("Hold Alt while dragging to move freely without snapping.")
         stage.addWidget(self.canvas, 1)
         middle.addLayout(stage, 1)
         middle.addWidget(self._build_side())
@@ -92,6 +92,7 @@ class ModEditor(QWidget):
         s.reordered.connect(self._reordered)
         s.previewMenu.connect(self._preview_menu)
         s.brandAllToggled.connect(self._brand_all)
+        s.removePreview.connect(self._remove_preview)
 
         self.render_timer = QTimer(self, singleShot=True, interval=10, timeout=self.render_now)
         self.save_timer = QTimer(self, singleShot=True, interval=700, timeout=self.save_now)
@@ -162,10 +163,8 @@ class ModEditor(QWidget):
         lay.setContentsMargins(12, 6, 12, 0)
         self.where = label("", muted=True)
         lay.addWidget(self.where, 1)
-        self.guides_btn = icon_tool("grid", "Show or hide the guides (choose the type in the Guides box)",
-                                    checkable=True)
-        self.guides_btn.toggled.connect(self._guides_button)
-        lay.addWidget(self.guides_btn)
+        self.guides_bar = GuidesBar(self)
+        lay.addWidget(self.guides_bar)
         return bar
 
     def _build_side(self) -> QWidget:
@@ -185,9 +184,8 @@ class ModEditor(QWidget):
         self.sec_layers = LayersSection(self)
         self.sec_text = TextSection(self)
         self.sec_image = ImageSection(self)
-        self.sec_guides = GuidesSection(self)
         for s in (self.sec_picture, self.sec_preview, self.sec_style, self.sec_layers, self.sec_text,
-                  self.sec_image, self.sec_guides):
+                  self.sec_image):
             lay.addWidget(s)
         lay.addStretch(1)
         scroll.setWidget(inner)
@@ -296,7 +294,7 @@ class ModEditor(QWidget):
         self.sec_text.setVisible(isinstance(layer, TextLayer))
         self.sec_image.setVisible(isinstance(layer, ImageLayer))
         for sec in (self.sec_picture, self.sec_preview, self.sec_style, self.sec_layers, self.sec_text,
-                    self.sec_image, self.sec_guides):
+                    self.sec_image):
             if sec.isVisibleTo(sec.parentWidget()):
                 sec.load()
         w, h = self.output_size()
@@ -306,7 +304,7 @@ class ModEditor(QWidget):
             n = next((i for i, p in enumerate(self.mod.previews) if p.id == self.current[1]), 0)
             kind = item.kind.capitalize() if item else ""
             self.where.setText(f"{self.mod.image_label(n)} · 16:9 · {w} × {h} · {kind}")
-        self._sync_guides_button()
+        self.guides_bar.load()
 
     def refresh_all(self):
         self._refresh_strip()
@@ -429,19 +427,7 @@ class ModEditor(QWidget):
 
     def _guides_changed(self):
         self.canvas.set_guides(self.ctx.settings.guides)
-        self.sec_guides.load()
-        self._sync_guides_button()
-
-    def _sync_guides_button(self):
-        on = guide_rules.is_on(self.ctx.settings.guides)
-        if self.guides_btn.isChecked() != on:
-            self.guides_btn.blockSignals(True)
-            self.guides_btn.setChecked(on)
-            self.guides_btn.blockSignals(False)
-
-    def _guides_button(self, on):
-        guide_rules.set_on(self.ctx.settings.guides, on)
-        self.guides_edited()
+        self.guides_bar.load()
 
     # ------------------------------------------------------------------ positions
     def output_size(self) -> tuple[int, int]:
@@ -658,6 +644,28 @@ class ModEditor(QWidget):
         if pic is not None:
             pic.crop = Crop()
             self.picture_edited()
+
+    def reset_tone(self):
+        pic = self.current_picture()
+        if pic is not None:
+            for k in TONE_FIELDS:
+                setattr(pic, k, 0.0)
+            self.load_panels()
+            self.picture_edited()
+
+    def _remove_preview(self, pid):
+        """Delete on a filmstrip tile: out of the mod (no file is touched); Ctrl+Z undoes."""
+        if self.mod is None or not any(p.id == pid for p in self.mod.previews):
+            return
+        index = next(i for i, p in enumerate(self.mod.previews) if p.id == pid)
+        self.mod.remove_preview(pid)
+        if self.current == ("preview", pid):
+            rest = self.mod.previews
+            self.current = ("preview", rest[min(index, len(rest) - 1)].id) if rest else ("thumb", "")
+            self.canvas.select(None)
+        self.structure_edited()
+        self.select(self.current)
+        self.strip.list.setFocus()
 
     def boost_all_previews(self):
         pic = self.current_picture()

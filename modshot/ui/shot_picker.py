@@ -1,5 +1,7 @@
 """Temporary screenshot picker (until Library arrives in Phase 2): the
-Screenshots folder, newest first, with thumbnails. Exports are hidden.
+Screenshots folder, newest first, with thumbnails. Exports are hidden, and so
+are Photo Mode Overlay's rough previews (…_preview.jpg) and cropped copies
+(…_crop.png): they belong with their clean shot, which is the one shown.
 
 With `multi`, several shots can be picked: they're added in the order they
 were clicked, and each selected shot shows its number (1, 2, 3…)."""
@@ -7,8 +9,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QIcon, QPainter
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QFileDialog, QHBoxLayout, QListView, QListWidget,
                                QListWidgetItem, QPushButton, QStyledItemDelegate, QVBoxLayout)
 
@@ -40,13 +42,17 @@ class OrderBadges(QStyledItemDelegate):
         d = 26
         circle = QRectF(r.right() - d - 8, r.top() + 8, d, d)
         painter.setPen(QColor("#ffffff"))
-        painter.setBrush(QColor("#1d7a52"))
+        painter.setBrush(QColor("#d93a3a"))
         painter.drawEllipse(circle)
         f = QFont(painter.font())
         f.setBold(True)
         f.setPointSizeF(10)
         painter.setFont(f)
-        painter.drawText(circle, Qt.AlignCenter, str(n))
+        # Centre the digits' own outline in the circle (centring the text line put them low).
+        text = str(n)
+        ink = QFontMetricsF(f).tightBoundingRect(text)
+        c = circle.center()
+        painter.drawText(QPointF(c.x() - ink.width() / 2 - ink.left(), c.y() - ink.height() / 2 - ink.top()), text)
         painter.restore()
 
 
@@ -138,7 +144,8 @@ class ShotPicker(QDialog):
 
     def _fill(self):
         entries = [e for e in files.list_images(self.ctx.screenshots_dir)
-                   if not files.is_export_name(e.name) and e.path.suffix.lower() in SHOT_EXTS]
+                   if not files.is_export_name(e.name) and e.path.suffix.lower() in SHOT_EXTS
+                   and not files.is_capture_extra(e.name)]     # rough previews and crops go with their shot
         for e in files.sort_entries(entries, "date_desc"):
             it = QListWidgetItem(e.name)
             it.setData(Qt.UserRole, str(e.path))

@@ -48,6 +48,7 @@ class TileList(QListWidget):
     without changing the order). A drop reports the new order; the filmstrip is
     then rebuilt from the mod."""
     orderChanged = Signal(list)          # ids in the new order
+    removeRequested = Signal(str)        # Delete pressed on a tile
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -65,6 +66,17 @@ class TileList(QListWidget):
     def ids(self) -> list[str]:
         out = [self.item(i).data(Qt.UserRole) for i in range(self.count())]
         return [i for i in out if i != PLUS]
+
+    def keyPressEvent(self, e):
+        """Delete (or Backspace) takes the selected image out of the mod. No file is
+        deleted, so there's no question; Ctrl+Z brings it back."""
+        if e.key() in (Qt.Key_Delete, Qt.Key_Backspace):
+            it = next(iter(self.selectedItems()), None)
+            pid = it.data(Qt.UserRole) if it is not None else None
+            if pid and pid != PLUS:
+                self.removeRequested.emit(pid)
+            return
+        super().keyPressEvent(e)
 
     # -- starting a drag ------------------------------------------------------
     def mousePressEvent(self, e):
@@ -184,6 +196,7 @@ class Filmstrip(QFrame):
     reordered = Signal(list)             # image ids in the new order
     previewMenu = Signal(str, object)    # image id, global pos
     brandAllToggled = Signal(bool)
+    removePreview = Signal(str)          # image id (Delete key)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -234,6 +247,7 @@ class Filmstrip(QFrame):
         self.list.customContextMenuRequested.connect(self._menu)
         self.list.itemClicked.connect(self._clicked)
         self.list.orderChanged.connect(self._moved)
+        self.list.removeRequested.connect(self.removePreview)
         col.addWidget(self.list)
         lay.addLayout(col, 1)
         self._building = False
@@ -251,7 +265,8 @@ class Filmstrip(QFrame):
             it = QListWidgetItem()
             it.setData(Qt.UserRole, pid)
             it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-            it.setToolTip(f"{name} · {BADGE_NAME.get(kind, '')}. Drag to reorder; right-click for more.")
+            it.setToolTip(f"{name} · {BADGE_NAME.get(kind, '')}. Drag to reorder; Delete takes it out of the "
+                          f"mod (Ctrl+Z brings it back); right-click for more.")
             it.setIcon(self._blank)
             it.setSizeHint(QSize(TILE_W + 8, TILE_H + 8))
             self.list.addItem(it)
