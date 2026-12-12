@@ -8,24 +8,30 @@ from pathlib import Path
 
 from PIL import Image
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton,
-                               QScrollArea, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea,
+                               QVBoxLayout, QWidget)
 
+from ..core import exporting
 from ..core import guides as guide_rules
 from ..core import layout as shared
 from ..core import projects, styles
 from ..core.history import History
-from ..core.model import (PREVIEW, PREVIEW_ASPECT, THUMB, THUMB_ASPECT, Crop, ImageLayer, Layout, ModProject,
-                          TextLayer, pan_crop, zoom_crop)
+from ..core.model import (MAX_PREVIEWS, PREVIEW, PREVIEW_ASPECT, THUMB, THUMB_ASPECT, Crop, ImageLayer, Layout,
+                          ModProject, TextLayer, pan_crop, zoom_crop)
 from ..core.render import make_proxy, render
-from .canvas import Canvas
+from . import icons
+from .canvas import Canvas, box_of
 from .context import AppContext
 from .filmstrip import Filmstrip, preview_menu, with_badge
-from .panels import (ImageSection, LayersSection, PictureSection, PreviewSection, StyleSection, TextSection,
-                     new_image_layer, new_text_layer)
-from .shot_picker import pick_shot
-from .widgets import ColorButton, FontCombo, Segmented, UndoBar, label, pil_to_qimage
+from .panels import (GuidesSection, ImageSection, LayersSection, PictureSection, PreviewSection, StyleSection,
+                     TextSection, new_image_layer, new_text_layer)
+from .shot_picker import pick_shot, pick_shots
+from .widgets import KIND_TIPS, ColorButton, FontCombo, Segmented, UndoBar, icon_tool, label, pil_to_qimage
+
+ACCENT_TIP = "Accent colour: used for banner and label boxes and the frame border on this mod."
+NO_ACCENT_TIP = ("Remove the accent colour. Banner and label boxes and the frame go back to your brand kit's "
+                 "usual colours.")
 from .workers import load_source, run_job
 
 TILE = 150          # filmstrip tile width in px
@@ -41,6 +47,7 @@ class ModEditor(QWidget):
         self.mod: ModProject | None = None
         self.current: tuple[str, str] = ("thumb", "")
         self.sources: dict[str, tuple[Image.Image, Image.Image] | None] = {}   # path -> (proxy, small)
+        self.full_sizes: dict[str, tuple[int, int]] = {}                       # path -> the screenshot's size
         self._loading_paths: set[str] = set()
         self.history = History()
         self._dragging = False
@@ -96,7 +103,7 @@ class ModEditor(QWidget):
         QShortcut(QKeySequence("Ctrl+Shift+Z"), self, activated=self.redo)
         ctx.brandChanged.connect(self._brand_changed)
         ctx.imagesChanged.connect(self._schedule_visuals)
-        ctx.guidesChanged.connect(lambda: self.canvas.set_guides(ctx.settings.guides))
+        ctx.guidesChanged.connect(self._guides_changed)
 
     # ------------------------------------------------------------------ building
     def _build_top_bar(self) -> QWidget:
@@ -105,7 +112,8 @@ class ModEditor(QWidget):
         lay = QHBoxLayout(bar)
         lay.setContentsMargins(12, 6, 12, 6)
         lay.setSpacing(10)
-        back = QPushButton("← Mods")
+        back = QPushButton("Mods")
+        icons.set_icon(back, "chevron-left", 16)
         back.setToolTip("Back to your mods (everything is saved)")
         back.clicked.connect(self.close_mod)
         lay.addWidget(back)
@@ -117,20 +125,21 @@ class ModEditor(QWidget):
         self.name.editingFinished.connect(self._renamed)
         lay.addWidget(self.name, 1)
         self.kind = Segmented([("map", "Map"), ("asset", "Asset")], "map")
+        self.kind.set_tooltips(KIND_TIPS)
         self.kind.changed.connect(self._kind)
         lay.addWidget(self.kind)
         lay.addWidget(QLabel("Title font"))
         self.title_font = FontCombo(self.ctx.fonts, "Title font")
         self.title_font.fontChosen.connect(self._title_font)
         lay.addWidget(self.title_font)
-        lay.addWidget(QLabel("Accent"))
-        self.accent = ColorButton("#FFFFFF", "Accent colour (optional)")
+        accent_label = QLabel("Accent")
+        accent_label.setToolTip(ACCENT_TIP)
+        lay.addWidget(accent_label)
+        self.accent = ColorButton("#FFFFFF", "Accent colour")
         self.accent.colorChanged.connect(self._accent)
         lay.addWidget(self.accent)
-        self.no_accent = QPushButton("×")
-        self.no_accent.setFixedWidth(30)
-        self.no_accent.setToolTip("No accent colour")
-        self.no_accent.setAccessibleName("No accent colour")
+        self.no_accent = icon_tool("no-colour", NO_ACCENT_TIP)
+        self.no_accent.setAccessibleName("Remove the accent colour")
         self.no_accent.clicked.connect(lambda: self._accent(""))
         lay.addWidget(self.no_accent)
         self.undo_bar = UndoBar()
@@ -142,6 +151,7 @@ class ModEditor(QWidget):
         lay.addWidget(self.status)
         export = QPushButton("Export…")
         export.setObjectName("Primary")
+        export.setToolTip("Save the thumbnail, Preview Image and Screenshots to the Screenshots folder")
         export.clicked.connect(self.exportRequested)
         lay.addWidget(export)
         return bar
@@ -152,28 +162,10 @@ class ModEditor(QWidget):
         lay.setContentsMargins(12, 6, 12, 0)
         self.where = label("", muted=True)
         lay.addWidget(self.where, 1)
-        guides = QToolButton()
-        guides.setText("Guides ▾")
-        guides.setPopupMode(QToolButton.InstantPopup)
-        menu = QMenu(guides)
-        group = QActionGroup(menu)
-        self._guide_actions = {}
-        for kind in guide_rules.KINDS:
-            a = QAction(guide_rules.NAMES[kind], menu, checkable=True)
-            a.triggered.connect(lambda _=False, k=kind: self._set_guides(guides=k))
-            group.addAction(a)
-            menu.addAction(a)
-            self._guide_actions[kind] = a
-        menu.addSeparator()
-        self._margins_action = QAction("Margins", menu, checkable=True)
-        self._margins_action.triggered.connect(lambda on: self._set_guides(margins=on))
-        menu.addAction(self._margins_action)
-        size = QAction("Margin size…", menu)
-        size.triggered.connect(self._margin_size)
-        menu.addAction(size)
-        menu.aboutToShow.connect(self._sync_guides_menu)
-        guides.setMenu(menu)
-        lay.addWidget(guides)
+        self.guides_btn = icon_tool("grid", "Show or hide the guides (choose the type in the Guides box)",
+                                    checkable=True)
+        self.guides_btn.toggled.connect(self._guides_button)
+        lay.addWidget(self.guides_btn)
         return bar
 
     def _build_side(self) -> QWidget:
@@ -193,8 +185,9 @@ class ModEditor(QWidget):
         self.sec_layers = LayersSection(self)
         self.sec_text = TextSection(self)
         self.sec_image = ImageSection(self)
+        self.sec_guides = GuidesSection(self)
         for s in (self.sec_picture, self.sec_preview, self.sec_style, self.sec_layers, self.sec_text,
-                  self.sec_image):
+                  self.sec_image, self.sec_guides):
             lay.addWidget(s)
         lay.addStretch(1)
         scroll.setWidget(inner)
@@ -218,7 +211,8 @@ class ModEditor(QWidget):
         self.title_font.set_font(m.title_family, m.title_style)
         self.accent.set_color(m.accent or "#FFFFFF")
         self.no_accent.setEnabled(bool(m.accent))
-        self.accent.setToolTip(f"Accent colour: {m.accent}" if m.accent else "Accent colour (none set)")
+        self.accent.setToolTip(ACCENT_TIP + (f" Now {m.accent}." if m.accent else " None set: your brand kit's "
+                                                                                  "usual colours are used."))
 
     def close_mod(self):
         self.flush()
@@ -246,6 +240,7 @@ class ModEditor(QWidget):
             self.canvas.select(None)
         self.strip.set_selected(sel)
         self.canvas.set_aspect(self.current_aspect())
+        self.canvas.set_output_size(*self.output_size())
         self.load_panels()
         self.render_timer.start()
 
@@ -301,15 +296,17 @@ class ModEditor(QWidget):
         self.sec_text.setVisible(isinstance(layer, TextLayer))
         self.sec_image.setVisible(isinstance(layer, ImageLayer))
         for sec in (self.sec_picture, self.sec_preview, self.sec_style, self.sec_layers, self.sec_text,
-                    self.sec_image):
+                    self.sec_image, self.sec_guides):
             if sec.isVisibleTo(sec.parentWidget()):
                 sec.load()
+        w, h = self.output_size()
         if self.current[0] == "thumb":
-            self.where.setText("Thumbnail · 1:1 · PDX Mods 1024 × 1024")
+            self.where.setText(f"Thumbnail · 1:1 · {w} × {h}")
         else:
             n = next((i for i, p in enumerate(self.mod.previews) if p.id == self.current[1]), 0)
             kind = item.kind.capitalize() if item else ""
-            self.where.setText(f"Preview {n + 1:02d}{' · hero' if n == 0 else ''} · 16:9 · {kind}")
+            self.where.setText(f"{self.mod.image_label(n)} · 16:9 · {w} × {h} · {kind}")
+        self._sync_guides_button()
 
     def refresh_all(self):
         self._refresh_strip()
@@ -319,7 +316,9 @@ class ModEditor(QWidget):
     def _refresh_strip(self):
         if self.mod is None:
             return
-        self.strip.set_items([(p.id, p.kind) for p in self.mod.previews], self.current)
+        m = self.mod
+        self.strip.set_items([(p.id, p.kind, m.image_label(i)) for i, p in enumerate(m.previews)], self.current,
+                             m.is_map)
         self.strip.set_brand_all(bool(self.mod.previews) and all(p.kind == "branded" for p in self.mod.previews))
         self._queue_tiles()
 
@@ -405,9 +404,10 @@ class ModEditor(QWidget):
             self.structure_edited()
 
     def _kind(self, k):
-        if self.mod is not None:
+        """Map or Asset: changes the image labels now and the export names on the next export."""
+        if self.mod is not None and k != self.mod.kind:
             self.mod.kind = k
-            self._changed()
+            self.structure_edited()
 
     def _title_font(self, family, style):
         if self.mod is not None:
@@ -422,22 +422,68 @@ class ModEditor(QWidget):
         self.structure_edited()
 
     # ------------------------------------------------------------------ guides
-    def _sync_guides_menu(self):
-        g = self.ctx.settings.guides
-        self._guide_actions[guide_rules.normalise(g.get("guides"))].setChecked(True)
-        self._margins_action.setChecked(bool(g.get("margins")))
-
-    def _set_guides(self, **kw):
-        self.ctx.settings.guides.update(kw)
+    def guides_edited(self):
+        """The Guides box changed the app-wide guide setting."""
         self.ctx.save()
         self.ctx.guidesChanged.emit()
 
-    def _margin_size(self):
-        g = self.ctx.settings.guides
-        v, ok = QInputDialog.getInt(self, "Margin size", "Margin, % of the width and height", int(g.get("margin_pct", 5)),
-                                    0, 25)
-        if ok:
-            self._set_guides(margin_pct=v, margins=True)
+    def _guides_changed(self):
+        self.canvas.set_guides(self.ctx.settings.guides)
+        self.sec_guides.load()
+        self._sync_guides_button()
+
+    def _sync_guides_button(self):
+        on = guide_rules.is_on(self.ctx.settings.guides)
+        if self.guides_btn.isChecked() != on:
+            self.guides_btn.blockSignals(True)
+            self.guides_btn.setChecked(on)
+            self.guides_btn.blockSignals(False)
+
+    def _guides_button(self, on):
+        guide_rules.set_on(self.ctx.settings.guides, on)
+        self.guides_edited()
+
+    # ------------------------------------------------------------------ positions
+    def output_size(self) -> tuple[int, int]:
+        """The current image's export size, for distances and typed positions in pixels."""
+        if self.mod is None:
+            return 1024, 1024
+        p = self.mod.export
+        if self.current[0] == "thumb":
+            size = max(exporting.THUMB_SIZES[-1], min(exporting.THUMB_SIZES[0], int(p.thumb_size)))
+            return size, size
+        item = self.current_item()
+        full = self.full_sizes.get(item.shot) if item is not None else None
+        if p.preview_w > 0 and p.preview_h > 0 or full is None:
+            return (p.preview_w, p.preview_h) if p.preview_w > 0 else (1920, 1080)
+        return exporting.preview_size(p, full[0], full[1], item.crop)
+
+    def layer_position(self) -> tuple[int, int] | None:
+        """The selected layer's top-left corner in export pixels (its box, rotation included)."""
+        i = self.selected_index()
+        hit = self.canvas.hit_for(self.canvas.selected()) if i is not None else None
+        if hit is None:
+            return None
+        x0, y0, _, _ = box_of(hit)
+        w, h = self.output_size()
+        return int(round(x0 * w)), int(round(y0 * h))
+
+    def set_layer_position(self, x: int | None = None, y: int | None = None):
+        lay = self.current_layout()
+        i = self.selected_index()
+        hit = self.canvas.hit_for(self.canvas.selected()) if i is not None else None
+        if lay is None or hit is None:
+            return
+        x0, y0, _, _ = box_of(hit)
+        w, h = self.output_size()
+        layer = lay.layers[i]
+        if x is not None:
+            layer.x += x / w - x0
+        if y is not None:
+            layer.y += y / h - y0
+        self.layout_edited()
+        self.render_now()
+        self.sec_layers.update_position()
 
     # ------------------------------------------------------------------ canvas
     def _size_changed(self, w, h):
@@ -514,8 +560,10 @@ class ModEditor(QWidget):
         captions = styles.captions_for(self.ctx.settings.brand, self.mod, pic) if self.current[0] == "preview" else []
         layout = self.current_layout() or Layout()
         img, hits = render(src[0], pic.crop, layout, w, h, self.ctx.render_ctx(self.mod.name), pic.boost, captions,
-                           fast=self._dragging)
+                           fast=self._dragging, tone=pic.tone())
         self.canvas.set_image(pil_to_qimage(img), hits)
+        if self.sec_layers.isVisible():
+            self.sec_layers.update_position()
 
     def _schedule_visuals(self):
         self.render_timer.start()
@@ -543,9 +591,11 @@ class ModEditor(QWidget):
                 failed=lambda msg, p=path: self._source_failed(p, msg))
 
     def _source_loaded(self, res):
-        path, proxy, small = res
+        path, proxy, small, full_size = res
         self._loading_paths.discard(path)
         self.sources[path] = (proxy, small)
+        self.full_sizes[path] = full_size
+        self.canvas.set_output_size(*self.output_size())
         self._schedule_visuals()
 
     def _source_failed(self, path, msg):
@@ -582,13 +632,13 @@ class ModEditor(QWidget):
             img = Image.new("RGB", (w, h), (90, 94, 100))
         else:
             img, _ = render(src[1], pic.crop, lay, w * 2, h * 2, self.ctx.render_ctx(self.mod.name), pic.boost,
-                            caps, fast=True)
+                            caps, fast=True, tone=pic.tone())
             img = img.resize((w, h), Image.BILINEAR)
         if kind == "thumb":
             self.strip.set_thumb_image(img)
         else:
-            hero = self.mod.previews and self.mod.previews[0].id == pid
-            self.strip.set_preview_image(pid, with_badge(img, pic.kind, bool(hero)))
+            n = next(i for i, p in enumerate(self.mod.previews) if p.id == pid)
+            self.strip.set_preview_image(pid, with_badge(img, pic.kind, self.mod.image_label(n)))
 
     # ------------------------------------------------------------------ actions from panels
     def change_shot(self):
@@ -596,7 +646,7 @@ class ModEditor(QWidget):
         if pic is None:
             return
         path = pick_shot(self.ctx, self, "Pick the thumbnail's screenshot" if self.current[0] == "thumb"
-                         else "Pick this preview's screenshot")
+                         else "Pick this image's screenshot")
         if path:
             pic.shot = path
             pic.crop = Crop()
@@ -613,7 +663,7 @@ class ModEditor(QWidget):
         pic = self.current_picture()
         if pic is not None and self.mod is not None:
             for p in self.mod.previews:
-                p.boost = pic.boost
+                p.copy_tone(pic)
             self.picture_edited()
 
     def reset_branded(self):
@@ -625,12 +675,14 @@ class ModEditor(QWidget):
     def add_preview(self):
         if self.mod is None or not self.mod.can_add_preview():
             return
-        path = pick_shot(self.ctx, self, "Add a preview image")
-        if not path:
+        room = MAX_PREVIEWS - len(self.mod.previews)
+        paths = pick_shots(self.ctx, self, "Add images", limit=room)
+        added = [self.mod.add_preview(p) for p in paths[:room]]
+        added = [a for a in added if a is not None]
+        if not added:
             return
-        item = self.mod.add_preview(path)
         self._ensure_sources()
-        self.current = ("preview", item.id)
+        self.current = ("preview", added[0].id)
         self.canvas.select(None)
         self.structure_edited()
         self.select(self.current)
@@ -654,7 +706,8 @@ class ModEditor(QWidget):
         item = next((p for p in self.mod.previews if p.id == pid), None)
         if item is None:
             return
-        menu, acts = preview_menu(self, item.kind)
+        first = bool(self.mod.previews) and self.mod.previews[0].id == pid
+        menu, acts = preview_menu(self, item.kind, self.mod.is_map, first)
         chosen = menu.exec(pos)
         if chosen is None:
             return
@@ -745,5 +798,6 @@ def _load_proxies(path: str):
     """Off the UI thread: the screenshot as a 2048 px proxy for the canvas and a
     small one for filmstrip tiles. The full size is only opened for export."""
     _p, full, proxy = load_source(path)
+    size = full.size
     del full
-    return path, proxy, make_proxy(proxy, 480)
+    return path, proxy, make_proxy(proxy, 480), size

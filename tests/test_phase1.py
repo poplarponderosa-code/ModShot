@@ -676,3 +676,13 @@ def test_text_outline_setting_defaults_off(tmp_path):
     s.text_outline["enabled"] = True
     s.save(tmp_path / "s.json")
     assert Settings.load(tmp_path / "s.json").text_outline["enabled"] is True
+
+
+def test_filmstrip_drag_order():
+    from modshot.ui.filmstrip import TileList
+    ids = ["a", "b", "c", "d"]
+    assert TileList.moved(ids, "c", 0) == ["c", "a", "b", "d"]          # to the front: the new Preview Image
+    assert TileList.moved(ids, "a", 4) == ["b", "c", "d", "a"]          # to the end
+    assert TileList.moved(ids, "a", 2) == ["b", "a", "c", "d"]
+    assert TileList.moved(ids, "b", 1) == ids and TileList.moved(ids, "b", 2) == ids   # dropped in place
+    assert TileList.moved(ids, "x", 0) == ids

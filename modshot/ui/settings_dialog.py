@@ -61,7 +61,7 @@ class SettingsDialog(QDialog):
         fl = QVBoxLayout(inner)
         fl.setSpacing(14)
         self.shots = FolderRow("Screenshots folder", ctx.screenshots_dir,
-                               "Exports (Thumbnail_… and Preview_…) are saved here.")
+                               "Exports (Thumbnail_…, Preview_… and Screenshot_…) are saved here.")
         self.data = FolderRow("Shared data folder (presets and images)", ctx.data_dir,
                               "Shared with Photo Mode Overlay through its locations file.")
         fl.addWidget(self.shots)
@@ -83,8 +83,10 @@ class SettingsDialog(QDialog):
         al = QVBoxLayout(inner)
         al.addWidget(label("Theme", field=True))
         theme = Segmented([("system", "Match Windows"), ("light", "Light"), ("dark", "Dark")], s.theme)
-        theme.changed.connect(self._theme)
+        theme.changed.connect(ctx.set_theme)
         al.addWidget(theme)
+        al.addWidget(label("You can also switch between light and dark with the switch next to Settings.",
+                           muted=True, wrap=True))
         al.addStretch(1)
         tabs.addTab(inner, "Appearance")
 
@@ -116,13 +118,6 @@ class SettingsDialog(QDialog):
         if save_folders(self, self.ctx, self.shots.path(), self.data.path()):
             self.folder_note.setText("Saved.")
             self.logo.refresh()
-
-    def _theme(self, mode):
-        from PySide6.QtWidgets import QApplication
-        from . import theme
-        self.ctx.settings.theme = mode
-        self.ctx.save()
-        QApplication.instance().setStyleSheet(theme.stylesheet(theme.palette_for(mode)))
 
     def _check(self):
         self.check.setEnabled(False)

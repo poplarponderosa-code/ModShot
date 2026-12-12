@@ -35,8 +35,38 @@ def palette_for(mode: str) -> dict:
     return DARK if system_is_dark() else LIGHT
 
 
-def stylesheet(c: dict) -> str:
-    return f"""
+def effective(mode: str) -> str:
+    """"light" or "dark" (for "system", whatever Windows uses)."""
+    return "dark" if palette_for(mode) is DARK else "light"
+
+
+def apply(mode: str) -> dict:
+    """Use a theme everywhere: the stylesheet, its arrow images and every icon."""
+    from PySide6.QtWidgets import QApplication
+
+    from ..core.settings import cache_dir
+    from . import icons
+    c = palette_for(mode)
+    tag = effective(mode)
+    try:
+        arrows = icons.write_arrow_images(cache_dir() / "icons", c["muted"], tag)
+    except OSError:
+        arrows = None
+    icons.retheme(c["text"], c["muted"])
+    app = QApplication.instance()
+    if app is not None:
+        app.setStyleSheet(stylesheet(c, arrows))
+    return c
+
+
+def stylesheet(c: dict, arrows: dict | None = None) -> str:
+    arrow_rules = ""
+    if arrows:
+        arrow_rules = f"""
+QComboBox::down-arrow {{ image: url("{arrows['chevron-down']}"); width: 12px; height: 12px; }}
+QComboBox::down-arrow:on {{ image: url("{arrows['chevron-up']}"); }}
+"""
+    return arrow_rules + f"""
 * {{ font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif; font-size: 10pt; color: {c['text']}; }}
 QMainWindow, QDialog {{ background: {c['bg']}; }}
 QWidget#HeaderBar {{ background: {c['bar']}; border-bottom: 1px solid {c['border']}; }}
@@ -77,7 +107,12 @@ QLineEdit:focus, QSpinBox:focus, QComboBox:focus {{ border-color: {c['accent']};
 QLineEdit#NameField {{ font-size: 11.5pt; padding: 8px 10px; }}
 QComboBox QAbstractItemView {{ background: {c['panel']}; border: 1px solid {c['border']};
     selection-background-color: {c['accent_soft']}; selection-color: {c['text']}; outline: none; }}
-QComboBox::drop-down {{ border: none; width: 22px; }}
+QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center right; border: none;
+    width: 26px; }}
+QToolButton#IconTool {{ background: transparent; border: 1px solid transparent; border-radius: 7px; padding: 4px; }}
+QToolButton#IconTool:hover {{ background: {c['hover']}; }}
+QToolButton#IconTool:checked {{ background: {c['accent_soft']}; border-color: {c['accent']}; }}
+QSpinBox#PosBox {{ padding: 4px 6px; }}
 QComboBox {{ combobox-popup: 0; }}
 
 QFrame#StepCard {{ background: {c['card']}; border: 1px solid {c['border']}; border-radius: 10px; }}

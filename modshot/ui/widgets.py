@@ -7,27 +7,8 @@ from PySide6.QtCore import (QEvent, QObject, QPoint, QPropertyAnimation, QRect, 
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QApplication, QButtonGroup,
                                QColorDialog, QComboBox, QFrame, QHBoxLayout, QLabel, QLayout,
-                               QPushButton, QScrollArea, QSizePolicy, QSlider, QSpinBox, QVBoxLayout,
-                               QWidget)
-
-_ICON_FONT: QFont | None = None
-
-
-def icon_font() -> QFont:
-    """Windows icon font (created lazily: QFont needs the QApplication to exist)."""
-    global _ICON_FONT
-    if _ICON_FONT is None:
-        _ICON_FONT = QFont()
-        _ICON_FONT.setFamilies(["Segoe Fluent Icons", "Segoe MDL2 Assets"])
-        _ICON_FONT.setPointSize(12)
-    return _ICON_FONT
-
-GLYPH = {
-    "refresh": "", "settings": "", "sun": "", "moon": "",
-    "down": "", "up": "", "check": "", "add": "", "delete": "",
-    "folder": "", "new": "",
-}
-
+                               QPushButton, QAbstractScrollArea, QSizePolicy, QSlider, QSpinBox,
+                               QToolButton, QVBoxLayout, QWidget)
 
 def pil_to_qimage(img: Image.Image) -> QImage:
     img = img.convert("RGBA")
@@ -52,14 +33,30 @@ def label(text: str = "", *, muted=False, section=False, field=False, wrap=False
     return lb
 
 
-def icon_button(glyph: str, tooltip: str) -> QPushButton:
-    b = QPushButton(GLYPH.get(glyph, glyph))
+def icon_button(name: str, tooltip: str, size: int = 20, box: int = 40) -> QPushButton:
+    """A borderless button showing one of ModShot's line icons (see icons.py)."""
+    from . import icons
+    b = QPushButton()
     b.setObjectName("IconButton")
-    b.setFont(icon_font())
+    icons.set_icon(b, name, size)
     b.setToolTip(tooltip)
     b.setAccessibleName(tooltip)
     b.setCursor(Qt.PointingHandCursor)
-    b.setFixedSize(40, 40)
+    b.setFixedSize(box, box)
+    return b
+
+
+def icon_tool(name: str, tooltip: str, size: int = 18, checkable: bool = False) -> QToolButton:
+    """A small square tool button with a line icon (undo, redo, guides…)."""
+    from . import icons
+    b = QToolButton()
+    b.setObjectName("IconTool")
+    b.setCheckable(checkable)
+    icons.set_icon(b, name, size)
+    b.setToolTip(tooltip)
+    b.setAccessibleName(tooltip.split(" (")[0])
+    b.setCursor(Qt.PointingHandCursor)
+    b.setFixedSize(34, 34)
     return b
 
 
@@ -126,6 +123,34 @@ class ToggleSwitch(QAbstractButton):
         p.setBrush(QColor("#ffffff"))
         x = 3 + self._pos * (self.width() - 24)
         p.drawEllipse(QRectF(x, 3, 18, 18))
+
+
+class ThemeSwitch(ToggleSwitch):
+    """A small light/dark switch: a sun on the left, a moon on the right; on = dark."""
+
+    def __init__(self, dark=False, parent=None):
+        super().__init__(dark, "Dark mode", parent)
+        self.setFixedSize(48, 24)
+        self.setToolTip("Light or dark mode")
+
+    def sizeHint(self):
+        return QSize(48, 24)
+
+    def paintEvent(self, _):
+        from . import icons
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QColor(128, 128, 128, 110))
+        p.setBrush(QColor(128, 128, 128, 40))
+        p.drawRoundedRect(QRectF(0.5, 0.5, self.width() - 1, self.height() - 1), 11.5, 11.5)
+        muted = QColor(128, 128, 128)
+        p.drawPixmap(5, 5, icons.pixmap("sun", 14, muted))
+        p.drawPixmap(self.width() - 19, 5, icons.pixmap("moon", 14, muted))
+        x = 2 + self._pos * (self.width() - 24)
+        p.setPen(Qt.NoPen)
+        p.setBrush(self.on_color)
+        p.drawEllipse(QRectF(x, 2, 20, 20))
+        p.drawPixmap(int(x) + 3, 5, icons.pixmap("moon" if self.isChecked() else "sun", 14, QColor("#ffffff")))
 
 
 class ColorButton(QPushButton):
@@ -230,6 +255,11 @@ class Segmented(QWidget):
         if b:
             b.setChecked(True)
 
+    def set_tooltips(self, tips: dict[str, str]):
+        for key, tip in tips.items():
+            if key in self.buttons:
+                self.buttons[key].setToolTip(tip)
+
     def value(self) -> str:
         for key, b in self.buttons.items():
             if b.isChecked():
@@ -290,8 +320,9 @@ class StepCard(QFrame):
         texts.addWidget(self.title)
         texts.addWidget(self.summary)
         hl.addLayout(texts, 1)
-        self.chevron = QLabel(GLYPH["down"])
-        self.chevron.setFont(icon_font())
+        from . import icons
+        self.chevron = QLabel()
+        icons.set_icon(self.chevron, "chevron-down", 16, muted=True)
         hl.addWidget(self.chevron)
         for w in (self.badge, self.title, self.summary, self.chevron):
             w.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -307,7 +338,8 @@ class StepCard(QFrame):
 
     def set_open(self, is_open: bool):
         self.body.setVisible(is_open)
-        self.chevron.setText(GLYPH["up"] if is_open else GLYPH["down"])
+        from . import icons
+        icons.set_icon(self.chevron, "chevron-up" if is_open else "chevron-down", 16, muted=True)
         self.setProperty("open", is_open)
         repolish(self)
 
@@ -327,17 +359,30 @@ class StepCard(QFrame):
 
 
 class Collapsible(QWidget):
-    """'More options' expander inside a step."""
+    """A fold ("Advanced", "Shadow options"…): a text button with a chevron, closed by default."""
 
     def __init__(self, text="More options", parent=None):
         super().__init__(parent)
+        from . import icons
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
-        self.button = QPushButton(f"{text}  ▾")
+        self.button = QPushButton()
         self.button.setObjectName("LinkButton")
         self.button.setCheckable(True)
         self.button.setCursor(Qt.PointingHandCursor)
+        self.button.setAccessibleName(text)
+        inner = QHBoxLayout(self.button)
+        inner.setContentsMargins(0, 2, 0, 2)
+        inner.setSpacing(4)
+        self.text_label = label(text, muted=True)
+        self.chevron = QLabel()
+        icons.set_icon(self.chevron, "chevron-down", 14, muted=True)
+        for w in (self.text_label, self.chevron):
+            w.setAttribute(Qt.WA_TransparentForMouseEvents)
+            inner.addWidget(w)
+        inner.addStretch(1)
+        self.button.setMinimumHeight(self.text_label.sizeHint().height() + 6)
         self._text = text
         self.content = QWidget()
         self.content_layout = QVBoxLayout(self.content)
@@ -349,8 +394,9 @@ class Collapsible(QWidget):
         lay.addWidget(self.content)
 
     def _toggle(self, on):
+        from . import icons
         self.content.setVisible(on)
-        self.button.setText(f"{self._text}  {'▴' if on else '▾'}")
+        icons.set_icon(self.chevron, "chevron-up" if on else "chevron-down", 14, muted=True)
 
     def add(self, w):
         if isinstance(w, QWidget):
@@ -434,19 +480,26 @@ class FlowLayout(QLayout):
 
 
 class WheelGuard(QObject):
-    """Stops the mouse wheel from changing sliders, number boxes and dropdowns
-    you're only scrolling past. They react to the wheel only after a click
-    gives them focus; otherwise the wheel scrolls the panel as expected."""
+    """The mouse wheel never changes sliders, number boxes or dropdowns: it always
+    scrolls the panel they're in. Installed once on the application, so it covers
+    every window. (They also no longer take focus from the wheel, which is how a
+    value used to change when the panel scrolled under the pointer.)"""
 
     GUARDED = (QSlider, QAbstractSpinBox, QComboBox)
 
     def eventFilter(self, obj, event):
-        if event.type() == QEvent.Wheel and isinstance(obj, self.GUARDED) and not obj.hasFocus():
+        t = event.type()
+        if t == QEvent.Polish and isinstance(obj, self.GUARDED):
+            if obj.focusPolicy() & Qt.WheelFocus == Qt.WheelFocus:
+                obj.setFocusPolicy(Qt.StrongFocus)
+        elif t == QEvent.Wheel and isinstance(obj, self.GUARDED):
             w = obj.parentWidget()
-            while w is not None and not isinstance(w, QScrollArea):
+            while w is not None and not isinstance(w, QAbstractScrollArea):
                 w = w.parentWidget()
             if w is not None:
-                QApplication.sendEvent(w.verticalScrollBar(), event)
+                bar = w.verticalScrollBar()
+                if bar is not None and bar.isVisible():
+                    QApplication.sendEvent(bar, event)
             return True
         return False
 
@@ -504,7 +557,7 @@ class LayerOrderRow(QWidget):
 
 
 class UndoBar(QWidget):
-    """↶ ↷ buttons for a preview's toolbar."""
+    """Undo and redo as two icon buttons."""
     undo = Signal()
     redo = Signal()
 
@@ -512,12 +565,10 @@ class UndoBar(QWidget):
         super().__init__(parent)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(4)
-        self.undo_btn = QPushButton("↶ Undo")
-        self.undo_btn.setToolTip("Undo (Ctrl+Z)")
+        lay.setSpacing(2)
+        self.undo_btn = icon_tool("undo", "Undo (Ctrl+Z)")
         self.undo_btn.clicked.connect(self.undo)
-        self.redo_btn = QPushButton("↷ Redo")
-        self.redo_btn.setToolTip("Redo (Ctrl+Y)")
+        self.redo_btn = icon_tool("redo", "Redo (Ctrl+Y)")
         self.redo_btn.clicked.connect(self.redo)
         lay.addWidget(self.undo_btn)
         lay.addWidget(self.redo_btn)
@@ -646,6 +697,24 @@ class FontCombo(QComboBox):
         self.setCompleter(comp)
         self.activated.connect(self._emit)
         self.lineEdit().editingFinished.connect(self._typed)
+        self.lineEdit().installEventFilter(self)
+        self.view().installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        """A click anywhere on the field opens the list (not only the arrow). Typing
+        while the list is open goes to the search box, which filters as you type."""
+        if obj is self.lineEdit() and event.type() == QEvent.MouseButtonPress and \
+                event.button() == Qt.LeftButton:
+            self.showPopup()
+            return True
+        if obj is self.view() and event.type() == QEvent.KeyPress and event.text().strip() and \
+                not event.modifiers() & (Qt.ControlModifier | Qt.AltModifier):
+            self.hidePopup()
+            self.lineEdit().setFocus()
+            self.lineEdit().clear()
+            QApplication.sendEvent(self.lineEdit(), event)
+            return True
+        return super().eventFilter(obj, event)
 
     def _emit(self, *_):
         key = self.currentText()
@@ -697,7 +766,9 @@ class ColourRow(QWidget):
             b.customContextMenuRequested.connect(lambda _p, k=i: self._remove(k))
             self._lay.addWidget(b)
         if len(self._colours) < 8:
-            add = QPushButton("+")
+            from . import icons
+            add = QPushButton()
+            icons.set_icon(add, "plus", 16)
             add.setFixedSize(30, 30)
             add.setToolTip("Add a usual colour")
             add.setAccessibleName("Add a usual colour")
@@ -721,3 +792,32 @@ class ColourRow(QWidget):
             self._colours.append(c.name().upper())
             self._build()
             self.changed.emit(self.colours())
+
+
+class NumberBox(QSpinBox):
+    """A whole-number box you type into (no tiny arrows); reports when you finish."""
+    committed = Signal(int)
+
+    def __init__(self, lo=-99999, hi=99999, suffix=" px", accessible_name="", parent=None):
+        super().__init__(parent)
+        self.setObjectName("PosBox")
+        self.setRange(lo, hi)
+        self.setSuffix(suffix)
+        self.setButtonSymbols(QAbstractSpinBox.NoButtons)
+        self.setKeyboardTracking(False)
+        self.setAccessibleName(accessible_name)
+        self.setAlignment(Qt.AlignRight)
+        self.editingFinished.connect(lambda: self.committed.emit(self.value()))
+
+    def set_quiet(self, v: int) -> None:
+        if self.hasFocus():
+            return               # don't overwrite what's being typed
+        self.blockSignals(True)
+        self.setValue(int(v))
+        self.blockSignals(False)
+
+
+KIND_TIPS = {
+    "map": "Map: the first image is the Preview Image (shown in the new-game menu); the rest are Screenshots.",
+    "asset": "Asset: every image is a Screenshot (there's no Preview Image).",
+}

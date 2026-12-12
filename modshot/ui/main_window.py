@@ -13,7 +13,8 @@ from .. import APP_NAME
 from ..core import updates
 from .context import AppContext
 from .settings_dialog import SettingsDialog
-from .widgets import icon_button, label
+from . import theme
+from .widgets import ThemeSwitch, icon_button, label
 from .workers import run_job
 
 
@@ -65,7 +66,13 @@ class MainWindow(QMainWindow):
         hl.addWidget(name)
         self.header_slot = QHBoxLayout()       # screens put their own controls here
         hl.addLayout(self.header_slot, 1)
-        settings = icon_button("settings", "Settings")
+        self.theme_switch = ThemeSwitch(theme.effective(ctx.settings.theme) == "dark")
+        self.theme_switch.setToolTip("Light or dark mode")
+        self.theme_switch.toggled.connect(lambda dark: ctx.set_theme("dark" if dark else "light"))
+        ctx.themeChanged.connect(self._sync_theme_switch)
+        hl.addWidget(self.theme_switch)
+        hl.addSpacing(4)
+        settings = icon_button("settings", "Settings: brand kit, folders, appearance and updates")
         settings.clicked.connect(self.open_settings)
         hl.addWidget(settings)
         outer.addWidget(header)
@@ -126,6 +133,13 @@ class MainWindow(QMainWindow):
         super().resizeEvent(e)
         if self.toast.isVisible():
             self.toast.place()
+
+    def _sync_theme_switch(self):
+        dark = theme.effective(self.ctx.settings.theme) == "dark"
+        if self.theme_switch.isChecked() != dark:
+            self.theme_switch.blockSignals(True)
+            self.theme_switch.setChecked(dark)
+            self.theme_switch.blockSignals(False)
 
     def open_settings(self):
         SettingsDialog(self.ctx, self).exec()

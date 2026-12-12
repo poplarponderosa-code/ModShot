@@ -12,12 +12,13 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QListWidget,
                                QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
 
+from ..core import guides as guide_rules
 from ..core import images as image_rules
 from ..core import layout as shared
 from ..core import styles
 from ..core.model import ImageLayer, Outline, TextLayer
-from .widgets import (ColorButton, Collapsible, FlowLayout, FontCombo, RotationRow, Segmented, SliderRow,
-                      SwitchRow, hline, label)
+from .widgets import (ColorButton, Collapsible, FlowLayout, FontCombo, NumberBox, RotationRow, Segmented,
+                      SliderRow, SwitchRow, hline, label)
 
 
 class Section(QFrame):
@@ -54,6 +55,10 @@ def _tenths(v):
 # Picture: shot, zoom, boost
 # ---------------------------------------------------------------------------
 
+def _signed(v):
+    return f"{v:+d}%" if v else "0%"
+
+
 class PictureSection(Section):
     def __init__(self, editor, parent=None):
         super().__init__("Picture", parent)
@@ -62,8 +67,10 @@ class PictureSection(Section):
         self.add(self.shot)
         row = QHBoxLayout()
         change = QPushButton("Change shot…")
+        change.setToolTip("Pick a different screenshot for this image")
         change.clicked.connect(editor.change_shot)
         reset = QPushButton("Reset crop")
+        reset.setToolTip("Show the whole screenshot again, centred")
         reset.clicked.connect(editor.reset_crop)
         row.addWidget(change)
         row.addWidget(reset)
@@ -71,10 +78,22 @@ class PictureSection(Section):
         self.add(row)
         self.add(label("Drag the picture to move it; scroll to zoom.", muted=True))
         self.boost = SliderRow("Picture boost", 0, 100, 0, _pct)
-        self.boost.slider.setToolTip("A little more colour and contrast")
-        self.boost.valueChanged.connect(self._boost)
+        self.boost.setToolTip("A little more colour and contrast in one slider")
+        self.boost.valueChanged.connect(lambda v: self._tone("boost", v / 100))
         self.add(self.boost)
-        self.boost_all = QPushButton("Use this boost on every preview")
+        self.advanced = Collapsible("Advanced")
+        self.brightness = SliderRow("Brightness", -50, 50, 0, _signed)
+        self.contrast = SliderRow("Contrast", -50, 50, 0, _signed)
+        self.saturation = SliderRow("Saturation", -50, 50, 0, _signed)
+        self.saturation.setToolTip("How strong the colours are")
+        for key, row in (("brightness", self.brightness), ("contrast", self.contrast),
+                         ("saturation", self.saturation)):
+            row.valueChanged.connect(lambda v, k=key: self._tone(k, v / 50))
+            self.advanced.add(row)
+        self.add(self.advanced)
+        self.boost_all = QPushButton("Use on every image")
+        self.boost_all.setToolTip("Copy the picture boost and Advanced settings to the Preview Image and every "
+                                  "Screenshot (not the thumbnail)")
         self.boost_all.clicked.connect(editor.boost_all_previews)
         self.add(self.boost_all)
 
@@ -82,12 +101,15 @@ class PictureSection(Section):
         pic = self.ed.current_picture()
         self.shot.setText(Path(pic.shot).name if pic and pic.shot else "No shot yet")
         self.boost.set_value(int(round((pic.boost if pic else 0) * 100)))
+        for key, row in (("brightness", self.brightness), ("contrast", self.contrast),
+                         ("saturation", self.saturation)):
+            row.set_value(int(round((getattr(pic, key) if pic else 0) * 50)))
         self.boost_all.setVisible(self.ed.current[0] == "preview")
 
-    def _boost(self, v):
+    def _tone(self, key, value):
         pic = self.ed.current_picture()
         if pic:
-            pic.boost = v / 100
+            setattr(pic, key, value)
             self.ed.picture_edited()
 
 
@@ -97,14 +119,18 @@ class PictureSection(Section):
 
 class PreviewSection(Section):
     def __init__(self, editor, parent=None):
-        super().__init__("This preview", parent)
+        super().__init__("This image", parent)
         self.ed = editor
         self.kind = Segmented([("branded", "Branded"), ("caption", "Caption"), ("plain", "Plain")], "plain")
+        self.kind.set_tooltips({"branded": "The thumbnail's look, reworked for 16:9 (shared by every branded image)",
+                                "caption": "The picture with a short caption",
+                                "plain": "Just the picture"})
         self.kind.changed.connect(self._kind)
         self.add(self.kind)
         self.note = label("", muted=True, wrap=True)
         self.add(self.note)
         self.reset = QPushButton("Reset from thumbnail")
+        self.reset.setToolTip("Make the branded layout follow the thumbnail again (your changes here are replaced)")
         self.reset.clicked.connect(editor.reset_branded)
         self.add(self.reset)
         self.caption_label = label("Caption", field=True)
@@ -134,7 +160,7 @@ class PreviewSection(Section):
         branded = item.kind == "branded"
         cap = item.kind == "caption"
         linked = self.ed.mod.branded_linked
-        self.note.setText(("Every branded preview shares one 16:9 layout. "
+        self.note.setText(("Every branded image shares one 16:9 layout. "
                            + ("It follows the thumbnail until you change it here."
                               if linked else "It no longer follows the thumbnail."))
                           if branded else "")
@@ -177,20 +203,23 @@ class StyleSection(Section):
         for name in (*styles.BUILTIN, styles.SCRATCH):
             b = QPushButton(name)
             b.setObjectName("Chip")
-            b.setToolTip("A blank base with no effects" if name == styles.SCRATCH else f"The {name} preset")
+            b.setToolTip(STYLE_TIPS.get(name, f"The {name} style"))
             b.clicked.connect(lambda _=False, n=name: editor.apply_builtin(n))
             flow.addWidget(b)
         self.add(chips)
         self.add(label("Pick a style, then adjust anything below.", muted=True))
         row = QHBoxLayout()
         self.mine = QComboBox()
-        self.mine.setAccessibleName("My presets")
+        self.mine.setAccessibleName("My styles")
+        self.mine.setToolTip("Styles you saved (shared with Photo Mode Overlay)")
         row.addWidget(self.mine, 1)
         apply = QPushButton("Apply")
+        apply.setToolTip("Use the chosen saved style on this image")
         apply.clicked.connect(self._apply_mine)
         row.addWidget(apply)
         self.add(row)
-        save = QPushButton("Save as my preset…")
+        save = QPushButton("Save as new style…")
+        save.setToolTip("Save the current look as a style you can reuse on other mods.")
         save.clicked.connect(self._save)
         self.add(save)
         self.hidden = label("", muted=True, wrap=True)
@@ -199,6 +228,7 @@ class StyleSection(Section):
         self.add(hline())
         self.frame_col = ColorButton("#FFFFFF", "Frame colour")
         self.frame = SwitchRow("Frame", False, [self.frame_col])
+        self.frame.setToolTip("A border around the whole image")
         self.frame.switch.toggled.connect(lambda on: self._border("enabled", on))
         self.frame_col.colorChanged.connect(lambda c: self._border("color", c))
         self.add(self.frame)
@@ -234,8 +264,8 @@ class StyleSection(Section):
         for name, path, pf in shared.list_presets(self.ed.ctx.data_dir, fmt, too_new):
             self.mine.addItem(name + ("" if pf else "  (any format)"), str(path))
         if not self.mine.count():
-            self.mine.addItem("No saved presets yet", "")
-        self.hidden.setText(f"{len(too_new)} preset(s) need a newer ModShot." if too_new else "")
+            self.mine.addItem("No saved styles yet", "")
+        self.hidden.setText(f"{len(too_new)} style(s) need a newer ModShot." if too_new else "")
         self.hidden.setVisible(bool(too_new))
 
     def _apply_mine(self):
@@ -246,13 +276,13 @@ class StyleSection(Section):
     def _save(self):
         if not self.ed.ctx.data_dir:
             return
-        name, ok = QInputDialog.getText(self, "Save as my preset", "Preset name")
+        name, ok = QInputDialog.getText(self, "Save as new style", "Style name")
         name = name.strip()
         if not ok or not name:
             return
         target = shared.preset_path(self.ed.ctx.data_dir, name)
         if target.exists() and QMessageBox.question(
-                self, "Save as my preset", f"Replace your preset “{name}”?") != QMessageBox.Yes:
+                self, "Save as new style", f"Replace your style “{name}”?") != QMessageBox.Yes:
             return
         try:
             shared.save_preset(self.ed.ctx.data_dir, self.ed.current_layout(), name, self.ed.current_format())
@@ -287,7 +317,7 @@ def layer_title(layer, name: str) -> str:
 
 class LayersSection(Section):
     def __init__(self, editor, parent=None):
-        super().__init__("Text and images", parent)
+        super().__init__("Layers", parent)
         self.ed = editor
         self.list = QListWidget()
         self.list.setFixedHeight(120)
@@ -298,8 +328,10 @@ class LayersSection(Section):
         add_text = QPushButton("Add text")
         add_text.clicked.connect(editor.add_text)
         add_image = QPushButton("Add image")
+        add_image.setToolTip("Add your logo or another image from the shared Images folder")
         add_image.clicked.connect(editor.add_image)
         self.remove = QPushButton("Remove")
+        self.remove.setToolTip("Remove the selected layer (Delete)")
         self.remove.clicked.connect(editor.remove_selected)
         for b in (add_text, add_image, self.remove):
             row.addWidget(b)
@@ -312,6 +344,31 @@ class LayersSection(Section):
         row.addWidget(self.front)
         row.addWidget(self.back)
         self.add(row)
+        self.pos_row = QWidget()
+        pr = QHBoxLayout(self.pos_row)
+        pr.setContentsMargins(0, 2, 0, 0)
+        pr.setSpacing(6)
+        pr.addWidget(QLabel("Position"))
+        pr.addStretch(1)
+        self.pos_x = NumberBox(accessible_name="X position in pixels")
+        self.pos_y = NumberBox(accessible_name="Y position in pixels")
+        for name, box in (("X", self.pos_x), ("Y", self.pos_y)):
+            box.setFixedWidth(84)
+            box.setToolTip(f"{'Left' if name == 'X' else 'Top'} edge of the layer, in pixels from the "
+                           f"{'left' if name == 'X' else 'top'} of the image (at export size). Type a number and "
+                           f"press Enter.")
+            pr.addWidget(QLabel(name))
+            pr.addWidget(box)
+        self.pos_x.committed.connect(lambda v: editor.set_layer_position(x=v))
+        self.pos_y.committed.connect(lambda v: editor.set_layer_position(y=v))
+        self.add(self.pos_row)
+
+    def update_position(self):
+        pos = self.ed.layer_position()
+        self.pos_row.setVisible(pos is not None)
+        if pos is not None:
+            self.pos_x.set_quiet(pos[0])
+            self.pos_y.set_quiet(pos[1])
 
     def load(self):
         lay = self.ed.current_layout()
@@ -330,6 +387,7 @@ class LayersSection(Section):
             self.list.setCurrentRow(self._rows.index(sel))
         for b in (self.remove, self.front, self.back):
             b.setEnabled(sel is not None)
+        self.update_position()
         self._loading = False
 
     def _picked(self, row):
@@ -347,6 +405,7 @@ class TextSection(Section):
         super().__init__("Text", parent)
         self.ed = editor
         self.follow = SwitchRow("Show the mod's name", False)
+        self.follow.setToolTip("The text follows the mod's name (and the title font), so renaming updates it")
         self.follow.switch.toggled.connect(self._follow)
         self.add(self.follow)
         self.text = QPlainTextEdit()
@@ -375,6 +434,7 @@ class TextSection(Section):
         self.size.valueChanged.connect(lambda v: self._set("size", v / 1000))
         self.add(self.size)
         self.caps = SwitchRow("ALL CAPS", False)
+        self.caps.setToolTip("Shows the text in capitals without retyping it")
         self.caps.switch.toggled.connect(lambda on: self._set("all_caps", on))
         self.add(self.caps)
         self.spacing = SliderRow("Letter spacing", 0, 60, 0, lambda v: "normal" if v == 0 else f"{v}%")
@@ -390,6 +450,7 @@ class TextSection(Section):
         self.add(hline())
         self.out_col = ColorButton("#000000", "Outline colour")
         self.outline = SwitchRow("Outline", False, [self.out_col])
+        self.outline.setToolTip("A line around each letter. New text uses the outline setting you used last.")
         self.outline.switch.toggled.connect(lambda on: self._sub("outline", "enabled", on))
         self.out_col.colorChanged.connect(lambda c: self._sub("outline", "color", c))
         self.add(self.outline)
@@ -416,6 +477,7 @@ class TextSection(Section):
         self.add(hline())
         self.bn_col = ColorButton("#000000", "Banner colour")
         self.banner = SwitchRow("Banner", False, [self.bn_col])
+        self.banner.setToolTip("A box behind the text (its colour follows the accent colour)")
         self.banner.switch.toggled.connect(lambda on: self._sub("banner", "enabled", on))
         self.bn_col.colorChanged.connect(lambda c: self._sub("banner", "color", c))
         self.add(self.banner)
@@ -423,12 +485,16 @@ class TextSection(Section):
         bl = QVBoxLayout(self.bn_more)
         bl.setContentsMargins(0, 0, 0, 0)
         self.per_line = Segmented([("block", "Whole block"), ("line", "Each line")], "block")
+        self.per_line.set_tooltips({"block": "One box behind all the lines",
+                                    "line": "A box sized to each line, stacked with no gap"})
         self.per_line.changed.connect(lambda k: self._sub("banner", "per_line", k == "line"))
         bl.addWidget(self.per_line)
         self.bn_op = SliderRow("Opacity", 10, 100, 45, _pct)
         self.bn_op.valueChanged.connect(lambda v: self._sub("banner", "opacity", v / 100))
         bl.addWidget(self.bn_op)
         self.bn_width_mode = Segmented([("full", "Full width"), ("fit", "Fit text"), ("set", "Set width")], "full")
+        self.bn_width_mode.set_tooltips({"full": "Across the whole image", "fit": "Just wide enough for the text",
+                                         "set": "A width you choose"})
         self.bn_width_mode.changed.connect(self._width_mode)
         bl.addWidget(self.bn_width_mode)
         self.bn_width = SliderRow("Width", 10, 100, 60, _pct)
@@ -444,6 +510,7 @@ class TextSection(Section):
         self.pad_y.valueChanged.connect(lambda v: self._sub("banner", "pad_y", v / 100))
         bl.addWidget(self.pad_y)
         self.join = SwitchRow("Join touching banners", True)
+        self.join.setToolTip("Banners that touch or nearly touch become one box")
         self.join.switch.toggled.connect(self._join)
         bl.addWidget(self.join)
         self.add(self.bn_more)
@@ -517,6 +584,10 @@ class TextSection(Section):
         if self._loading or t is None:
             return
         setattr(getattr(t, part), key, value)
+        if part == "outline":                    # remembered for new text, also next session
+            self.ed.ctx.settings.text_outline.update(enabled=t.outline.enabled, color=t.outline.color,
+                                                     width=t.outline.width)
+            self.ed.ctx.save()
         self._edited(reload=key in ("enabled", "per_line"))
 
     def _follow(self, on):
@@ -569,6 +640,7 @@ class ImageSection(Section):
         super().__init__("Image", parent)
         self.ed = editor
         self.brand = SwitchRow("Use my brand logo", True)
+        self.brand.setToolTip("Always shows the logo from your brand kit, even after you change it there")
         self.brand.switch.toggled.connect(self._brand)
         self.add(self.brand)
         row = QHBoxLayout()
@@ -679,10 +751,86 @@ class ImageSection(Section):
         self.load()
 
 
+# ---------------------------------------------------------------------------
+# Guides and margins (one app-wide setting, like Photo Mode Overlay's)
+# ---------------------------------------------------------------------------
+
+class GuidesSection(Section):
+    def __init__(self, editor, parent=None):
+        super().__init__("Guides", parent)
+        self.ed = editor
+        self.type = QComboBox()
+        self.type.setAccessibleName("Guide type")
+        self.type.setMinimumWidth(140)
+        for kind in guide_rules.TYPES:
+            self.type.addItem(guide_rules.NAMES[kind], kind)
+        self.type.activated.connect(lambda _i: self._type(self.type.currentData()))
+        self.guides = SwitchRow("Guides", True, [self.type])
+        self.guides.setToolTip("Lines to help you place things. They're never in the exported images.")
+        self.guides.switch.toggled.connect(self._on)
+        self.add(self.guides)
+        self.pct = NumberBox(0, 25, " %", "Margin size")
+        self.pct.setFixedWidth(70)
+        self.pct.setToolTip("Margin size: % of the width and height, from each edge")
+        self.pct.committed.connect(self._pct)
+        self.margins = SwitchRow("Margins", False, [self.pct])
+        self.margins.setToolTip("Green lines inset from the edges: keep important things inside them")
+        self.margins.switch.toggled.connect(self._margins)
+        self.add(self.margins)
+        self.add(label("Dragged text and images snap to the guides, the margins and equal distances from the "
+                       "edges. Hold Alt to drag without snapping.", muted=True, wrap=True))
+
+    def load(self):
+        g = self.ed.ctx.settings.guides
+        self._loading = True
+        on = guide_rules.is_on(g)
+        self.guides.switch.setChecked(on)
+        self.type.setCurrentIndex(max(0, self.type.findData(guide_rules.current_type(g))))
+        self.type.setEnabled(on)
+        self.margins.switch.setChecked(bool(g.get("margins")))
+        self.pct.set_quiet(int(g.get("margin_pct", 5)))
+        self.pct.setEnabled(bool(g.get("margins")))
+        self._loading = False
+
+    def _on(self, on):
+        if not self._loading:
+            guide_rules.set_on(self.ed.ctx.settings.guides, on)
+            self.ed.guides_edited()
+
+    def _type(self, kind):
+        if not self._loading:
+            guide_rules.set_type(self.ed.ctx.settings.guides, kind)
+            self.ed.guides_edited()
+
+    def _margins(self, on):
+        if not self._loading:
+            self.ed.ctx.settings.guides["margins"] = on
+            self.ed.guides_edited()
+
+    def _pct(self, v):
+        if not self._loading:
+            self.ed.ctx.settings.guides["margin_pct"] = int(v)
+            self.ed.guides_edited()
+
+
+STYLE_TIPS = {
+    "Clean": "Logo with a white outline; title with an outline and a soft shadow",
+    "Banner": "Title on a semi-transparent band across the image, plus the logo",
+    "Framed": "Clean, plus a thin border around the image",
+    "Label": "Spaced capitals, each line on its own solid box, top-left",
+    styles.SCRATCH: "A blank base with no effects, to build your own look",
+}
+
+
 def new_text_layer(editor) -> TextLayer:
+    """New text uses the brand kit's body font and the outline setting used last
+    (off until you turn it on)."""
     b = editor.ctx.settings.brand
+    o = editor.ctx.settings.text_outline
+    outline = Outline(enabled=bool(o.get("enabled")), color=str(o.get("color") or "#000000"),
+                      width=float(o.get("width") or 0.003))
     return TextLayer(id="text", role="body", text="New text", font_family=b.body_family, font_style=b.body_style,
-                     size=0.07, y=0.5, outline=Outline(enabled=True, color="#000000", width=0.003))
+                     size=0.07, y=0.5, outline=outline)
 
 
 def new_image_layer(editor) -> ImageLayer:

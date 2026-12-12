@@ -1,12 +1,17 @@
-"""The filmstrip under the canvas: the 1:1 thumbnail, then up to 10 16:9
-previews (drag to reorder; the first is the hero), then a "+" slot."""
+"""The filmstrip under the canvas: the 1:1 thumbnail, then up to 10 16:9 images,
+then a "+" slot (gone at 10).
+
+For a map, the first image is the Preview Image (shown in the new-game menu) and
+the rest are Screenshots; for an asset, every image is a Screenshot. Drag tiles
+to reorder them: for a map, whichever image is first becomes the Preview Image.
+"""
 from __future__ import annotations
 
 from PIL import Image, ImageDraw
-from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QListView, QListWidget, QListWidgetItem,
-                               QMenu, QToolButton, QVBoxLayout)
+from PySide6.QtCore import QByteArray, QMimeData, QPoint, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QDrag, QIcon, QPainter, QPen
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFrame, QHBoxLayout, QListView, QListWidget,
+                               QListWidgetItem, QMenu, QToolButton, QVBoxLayout)
 
 from ..core.model import MAX_PREVIEWS
 from .widgets import ToggleSwitch, label, pil_to_pixmap
@@ -15,26 +20,169 @@ TILE_H = 84
 TILE_W = int(TILE_H * 16 / 9)
 BADGE = {"branded": "B", "caption": "C", "plain": "P"}
 BADGE_NAME = {"branded": "Branded", "caption": "Caption", "plain": "Plain"}
+PLUS = "+"
 
 
-def with_badge(img: Image.Image, kind: str, hero: bool) -> Image.Image:
+def short_label(image_label: str) -> str:
+    """"Preview Image" stays; "Screenshot 03" becomes "03" on the small tile."""
+    return image_label.replace("Screenshot ", "")
+
+
+def with_badge(img: Image.Image, kind: str, image_label: str) -> Image.Image:
+    """The tile picture with a small label: "Preview Image · B" or "03 · P"."""
     img = img.convert("RGB").copy()
     d = ImageDraw.Draw(img)
-    text = BADGE.get(kind, "")
-    if hero:
-        text = f"{text} · Hero"
-    w = 14 + 8 * len(text)
-    d.rounded_rectangle([4, 4, 4 + w, 22], radius=6, fill=(20, 22, 26))
-    d.text((11, 7), text, fill=(255, 255, 255))
+    text = f"{short_label(image_label)} · {BADGE.get(kind, '')}"
+    w = 12 + 6 * len(text)
+    d.rounded_rectangle([4, 4, 4 + w, 20], radius=5, fill=(20, 22, 26))
+    d.text((10, 6), text, fill=(255, 255, 255))
     return img
+
+
+TILE_MIME = "application/x-modshot-tile"
+
+
+class TileList(QListWidget):
+    """A horizontal row of tiles you reorder by dragging. The drag is handled here
+    (not by Qt's own list moves, which in this layout only shuffled tiles on screen
+    without changing the order). A drop reports the new order; the filmstrip is
+    then rebuilt from the mod."""
+    orderChanged = Signal(list)          # ids in the new order
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setViewMode(QListView.ListMode)
+        self.setFlow(QListView.LeftToRight)
+        self.setWrapping(False)
+        self.setMovement(QListView.Static)
+        self.setDragEnabled(False)
+        self.setAcceptDrops(True)
+        self.viewport().setAcceptDrops(True)
+        self.setSelectionMode(QAbstractItemView.SingleSelection)
+        self._press: tuple[QPoint, str] | None = None
+        self._drop_at: int | None = None
+
+    def ids(self) -> list[str]:
+        out = [self.item(i).data(Qt.UserRole) for i in range(self.count())]
+        return [i for i in out if i != PLUS]
+
+    # -- starting a drag ------------------------------------------------------
+    def mousePressEvent(self, e):
+        it = self.itemAt(e.position().toPoint())
+        pid = it.data(Qt.UserRole) if it is not None else None
+        self._press = (e.position().toPoint(), pid) if e.button() == Qt.LeftButton and pid not in (None, PLUS) \
+            else None
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if self._press and e.buttons() & Qt.LeftButton:
+            start, pid = self._press
+            if (e.position().toPoint() - start).manhattanLength() >= QApplication.startDragDistance():
+                self._press = None
+                self._start_drag(pid)
+                return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        self._press = None
+        super().mouseReleaseEvent(e)
+
+    def _start_drag(self, pid: str):
+        mime = QMimeData()
+        mime.setData(TILE_MIME, QByteArray(pid.encode()))
+        drag = QDrag(self)
+        drag.setMimeData(mime)
+        row = self.ids().index(pid) if pid in self.ids() else -1
+        if row >= 0:
+            px = self.item(row).icon().pixmap(self.iconSize())
+            if not px.isNull():
+                px = px.scaled(px.width() * 3 // 4, px.height() * 3 // 4, Qt.KeepAspectRatio,
+                               Qt.SmoothTransformation)
+                drag.setPixmap(px)
+                drag.setHotSpot(QPoint(px.width() // 2, px.height() // 2))
+        drag.exec(Qt.MoveAction)
+        self._set_drop(None)
+
+    # -- dropping ---------------------------------------------------------------
+    def insert_index(self, pos: QPoint) -> int:
+        """Where a tile dropped at `pos` goes, among the tiles (the "+" slot excluded)."""
+        ids = self.ids()
+        for i in range(len(ids)):
+            if pos.x() < self.visualItemRect(self.item(i)).center().x():
+                return i
+        return len(ids)
+
+    @staticmethod
+    def moved(ids: list[str], pid: str, index: int) -> list[str]:
+        """`ids` with `pid` moved to insertion point `index` (counted before the move)."""
+        if pid not in ids:
+            return list(ids)
+        old = ids.index(pid)
+        out = [i for i in ids if i != pid]
+        out.insert(index - 1 if index > old else index, pid)
+        return out
+
+    def _set_drop(self, index):
+        if index != self._drop_at:
+            self._drop_at = index
+            self.viewport().update()
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasFormat(TILE_MIME):
+            e.setDropAction(Qt.MoveAction)
+            e.accept()
+            self._set_drop(self.insert_index(e.position().toPoint()))
+        else:
+            e.ignore()
+
+    def dragMoveEvent(self, e):
+        if e.mimeData().hasFormat(TILE_MIME):
+            e.setDropAction(Qt.MoveAction)
+            e.accept()
+            self._set_drop(self.insert_index(e.position().toPoint()))
+        else:
+            e.ignore()
+
+    def dragLeaveEvent(self, e):
+        self._set_drop(None)
+
+    def dropEvent(self, e):
+        if not e.mimeData().hasFormat(TILE_MIME):
+            e.ignore()
+            return
+        pid = bytes(e.mimeData().data(TILE_MIME)).decode()
+        e.setDropAction(Qt.MoveAction)
+        e.accept()
+        before = self.ids()
+        after = self.moved(before, pid, self.insert_index(e.position().toPoint()))
+        self._set_drop(None)
+        if after != before:
+            # Rebuilding the list from inside the drop would pull it out from under Qt.
+            QTimer.singleShot(0, lambda: self.orderChanged.emit(after))
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if self._drop_at is None or not self.ids():
+            return
+        n = len(self.ids())
+        if self._drop_at < n:
+            x = self.visualItemRect(self.item(self._drop_at)).left() - 2
+        else:
+            x = self.visualItemRect(self.item(n - 1)).right() + 2
+        p = QPainter(self.viewport())
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor("#5cc496"), 3, Qt.SolidLine, Qt.RoundCap))
+        r = self.viewport().rect()
+        p.drawLine(QPoint(x, r.top() + 6), QPoint(x, r.bottom() - 6))
+        p.end()
 
 
 class Filmstrip(QFrame):
     selectThumb = Signal()
-    selectPreview = Signal(str)          # preview id
+    selectPreview = Signal(str)          # image id
     addPreview = Signal()
-    reordered = Signal(list)             # preview ids in the new order
-    previewMenu = Signal(str, object)    # preview id, global pos
+    reordered = Signal(list)             # image ids in the new order
+    previewMenu = Signal(str, object)    # image id, global pos
     brandAllToggled = Signal(bool)
 
     def __init__(self, parent=None):
@@ -48,7 +196,7 @@ class Filmstrip(QFrame):
         self.thumb.setCheckable(True)
         self.thumb.setIconSize(QSize(TILE_H, TILE_H))
         self.thumb.setFixedSize(TILE_H + 12, TILE_H + 12)
-        self.thumb.setToolTip("Thumbnail (1:1)")
+        self.thumb.setToolTip("Thumbnail (1:1): the square image in the PDX Mods list")
         self.thumb.setAccessibleName("Thumbnail")
         self.thumb.clicked.connect(self._thumb_clicked)
         col = QVBoxLayout()
@@ -63,66 +211,75 @@ class Filmstrip(QFrame):
         col = QVBoxLayout()
         col.setSpacing(2)
         head = QHBoxLayout()
-        self.count = label("PREVIEWS", section=True)
+        self.count = label("PREVIEW IMAGE AND SCREENSHOTS", section=True)
         head.addWidget(self.count)
         head.addStretch(1)
-        head.addWidget(label("Brand all", muted=True))
-        self.brand_all = ToggleSwitch(False, "Brand all previews")
+        brand_label = label("Brand all", muted=True)
+        head.addWidget(brand_label)
+        self.brand_all = ToggleSwitch(False, "Brand all images")
+        tip = "Use the branded 16:9 layout (the thumbnail's look) on every image"
+        self.brand_all.setToolTip(tip)
+        brand_label.setToolTip(tip)
         self.brand_all.toggled.connect(self.brandAllToggled)
         head.addWidget(self.brand_all)
         col.addLayout(head)
-        self.list = QListWidget()
-        self.list.setFlow(QListView.LeftToRight)
-        self.list.setViewMode(QListView.IconMode)
-        self.list.setWrapping(False)
+        self.list = TileList()
         self.list.setIconSize(QSize(TILE_W, TILE_H))
-        self.list.setGridSize(QSize(TILE_W + 10, TILE_H + 26))
-        self.list.setFixedHeight(TILE_H + 34)
+        self.list.setFixedHeight(TILE_H + 30)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.list.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.list.setDragDropMode(QAbstractItemView.InternalMove)
-        self.list.setDefaultDropAction(Qt.MoveAction)
-        self.list.setMovement(QListView.Snap)
-        self.list.setSpacing(4)
-        self.list.setAccessibleName("Preview images. Drag to reorder; the first is the hero.")
+        self.list.setSpacing(3)
+        self.list.setAccessibleName("Images. Drag to reorder.")
         self.list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._menu)
         self.list.itemClicked.connect(self._clicked)
-        self.list.model().rowsMoved.connect(self._moved)
+        self.list.orderChanged.connect(self._moved)
         col.addWidget(self.list)
         lay.addLayout(col, 1)
-        self._ids: list[str] = []
         self._building = False
         self._blank = QIcon(pil_to_pixmap(Image.new("RGB", (TILE_W, TILE_H), (90, 94, 100))))
+        self._plus = None
         self._selected: tuple[str, str] = ("thumb", "")
 
     # -- building -------------------------------------------------------------
-    def set_items(self, previews: list, selected: tuple[str, str]):
-        """previews: [(id, kind)]."""
+    def set_items(self, previews: list, selected: tuple[str, str], is_map: bool = True):
+        """previews: [(id, kind, label)] in order, label e.g. "Preview Image"."""
         self._building = True
         self.list.blockSignals(True)
         self.list.clear()
-        self._ids = [pid for pid, _ in previews]
-        for n, (pid, kind) in enumerate(previews):
-            it = QListWidgetItem(f"{n + 1:02d} · {BADGE_NAME.get(kind, '')}")
+        for pid, kind, name in previews:
+            it = QListWidgetItem()
             it.setData(Qt.UserRole, pid)
-            it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsDragEnabled)
-            it.setToolTip("Hero image (shown first)" if n == 0 else f"Preview {n + 1}")
+            it.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+            it.setToolTip(f"{name} · {BADGE_NAME.get(kind, '')}. Drag to reorder; right-click for more.")
             it.setIcon(self._blank)
-            it.setSizeHint(QSize(TILE_W + 6, TILE_H + 22))
+            it.setSizeHint(QSize(TILE_W + 8, TILE_H + 8))
             self.list.addItem(it)
         if len(previews) < MAX_PREVIEWS:
-            plus = QListWidgetItem("+ Add")
-            plus.setData(Qt.UserRole, "+")
+            plus = QListWidgetItem()
+            plus.setData(Qt.UserRole, PLUS)
             plus.setFlags(Qt.ItemIsEnabled)
-            plus.setTextAlignment(Qt.AlignCenter)
-            plus.setToolTip("Add a preview image")
-            plus.setSizeHint(QSize(TILE_W + 6, TILE_H + 22))
+            plus.setIcon(self._plus_icon())
+            plus.setToolTip("Add images (pick several at once)")
+            plus.setSizeHint(QSize(TILE_W + 8, TILE_H + 8))
             self.list.addItem(plus)
-        self.count.setText(f"PREVIEWS · {len(previews)} of {MAX_PREVIEWS}")
+        n = len(previews)
+        head = "PREVIEW IMAGE AND SCREENSHOTS" if is_map else "SCREENSHOTS"
+        self.count.setText(f"{head} · {n} of {MAX_PREVIEWS}")
         self.list.blockSignals(False)
         self._building = False
         self.set_selected(selected)
+
+    def _plus_icon(self) -> QIcon:
+        if self._plus is None:
+            img = Image.new("RGBA", (TILE_W, TILE_H), (0, 0, 0, 0))
+            d = ImageDraw.Draw(img)
+            d.rounded_rectangle([2, 2, TILE_W - 3, TILE_H - 3], radius=8, outline=(128, 132, 140, 200), width=2)
+            cx, cy = TILE_W // 2, TILE_H // 2
+            d.line([cx - 10, cy, cx + 10, cy], fill=(128, 132, 140, 255), width=2)
+            d.line([cx, cy - 10, cx, cy + 10], fill=(128, 132, 140, 255), width=2)
+            self._plus = QIcon(pil_to_pixmap(img))
+        return self._plus
 
     def set_selected(self, selected: tuple[str, str]):
         self._selected = selected
@@ -156,30 +313,25 @@ class Filmstrip(QFrame):
 
     def _clicked(self, it: QListWidgetItem):
         pid = it.data(Qt.UserRole)
-        if pid == "+":
+        if pid == PLUS:
             self.addPreview.emit()
             self.set_selected(self._selected)
         else:
             self.selectPreview.emit(pid)
 
-    def _moved(self, *_):
-        if self._building:
-            return
-        ids = [self.list.item(i).data(Qt.UserRole) for i in range(self.list.count())]
-        ids = [i for i in ids if i != "+"]
-        if ids != self._ids:
-            self._ids = ids
+    def _moved(self, ids: list):
+        if not self._building:
             self.reordered.emit(ids)
 
     def _menu(self, pos):
         it = self.list.itemAt(pos)
-        if it is None or it.data(Qt.UserRole) == "+":
+        if it is None or it.data(Qt.UserRole) == PLUS:
             return
         self.previewMenu.emit(it.data(Qt.UserRole), self.list.viewport().mapToGlobal(pos))
 
 
-def preview_menu(parent, kind: str) -> tuple[QMenu, dict]:
-    """The right-click menu of a preview tile: returns the menu and its actions by key."""
+def preview_menu(parent, kind: str, is_map: bool, first: bool) -> tuple[QMenu, dict]:
+    """The right-click menu of an image tile: returns the menu and its actions by key."""
     menu = QMenu(parent)
     acts = {}
     for k in ("branded", "caption", "plain"):
@@ -189,6 +341,7 @@ def preview_menu(parent, kind: str) -> tuple[QMenu, dict]:
         acts[k] = a
     menu.addSeparator()
     acts["shot"] = menu.addAction("Change shot…")
-    acts["first"] = menu.addAction("Make it the hero (first)")
+    acts["first"] = menu.addAction("Make it the Preview Image" if is_map else "Move to the front")
+    acts["first"].setEnabled(not first)
     acts["remove"] = menu.addAction("Remove from the set")
     return menu, acts

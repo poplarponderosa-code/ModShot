@@ -20,8 +20,11 @@ class Toast(QFrame):
         self._action_cb = None
         self.action.clicked.connect(lambda: self._action_cb() if self._action_cb else None)
         lay.addWidget(self.action)
-        close = QPushButton("×")
+        from . import icons
+        close = QPushButton()
+        icons.set_icon(close, "close", 14)
         close.setFixedWidth(30)
+        close.setToolTip("Close")
         close.setAccessibleName("Close message")
         close.clicked.connect(self.hide)
         lay.addWidget(close)

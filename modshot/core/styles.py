@@ -1,4 +1,4 @@
-"""Style presets (Clean, Banner, Framed, Label), "Start from scratch", captions,
+"""Style presets (Clean, Banner, Framed, Label), Custom (a blank base), captions,
 and turning the 1:1 thumbnail layout into the 16:9 branded layout.
 """
 from __future__ import annotations

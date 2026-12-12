@@ -102,7 +102,7 @@ def main() -> int:
     sys.excepthook = _excepthook
 
     settings = Settings.load()
-    app.setStyleSheet(theme.stylesheet(theme.palette_for(settings.theme)))
+    theme.apply(settings.theme)
     guard = WheelGuard(app)
     app.installEventFilter(guard)
     ctx = AppContext(settings, _load_fonts(app))

@@ -51,7 +51,8 @@ class ExportDialog(QDialog):
         self.thumb.setChecked(bool(mod.thumb.shot))
         self.thumb.setEnabled(bool(mod.thumb.shot))
         self.thumb_files = label("", muted=True, wrap=True)
-        self.previews = QCheckBox("Previews")
+        images = "Preview Image and Screenshots" if mod.is_map else "Screenshots"
+        self.previews = QCheckBox(images)
         self.previews.setChecked(bool(mod.previews))
         self.previews.setEnabled(bool(mod.previews))
         self.preview_files = label("", muted=True, wrap=True)
@@ -75,7 +76,7 @@ class ExportDialog(QDialog):
         row.addWidget(self.thumb_size)
         row.addStretch(1)
         adv.add(row)
-        adv.add(label("Previews", field=True))
+        adv.add(label(images, field=True))
         row = QHBoxLayout()
         self.preview_fmt = Segmented([("jpg", "JPG"), ("png", "PNG")], p.preview_fmt)
         self.preview_fmt.changed.connect(lambda v: self._pref("preview_fmt", v))
@@ -89,6 +90,7 @@ class ExportDialog(QDialog):
         row.addStretch(1)
         adv.add(row)
         self.auto = SwitchRow("JPG: best quality under 2 MB", p.jpg_auto)
+        self.auto.setToolTip("Picks the highest JPG quality that keeps each file under Paradox Mods' 2 MB limit")
         self.auto.switch.toggled.connect(lambda on: self._pref("jpg_auto", on))
         adv.add(self.auto)
         self.quality = SliderRow("JPG quality", 40, 100, p.jpg_quality)
@@ -143,7 +145,7 @@ class ExportDialog(QDialog):
             size = exporting.size_label(p.preview_w, p.preview_h)
             self.preview_files.setText(f"{len(plan.previews)} image(s) · {names} · {size} {p.preview_fmt.upper()}")
         else:
-            self.preview_files.setText("Add preview images in the filmstrip first." if not self.mod.previews
+            self.preview_files.setText("Add images in the filmstrip first." if not self.mod.previews
                                        else "Not exported this time.")
         if plan.recycle:
             shown = "\n".join(f"  • {r.name}" for r in plan.recycle)

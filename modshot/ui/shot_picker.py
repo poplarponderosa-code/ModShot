@@ -1,13 +1,16 @@
 """Temporary screenshot picker (until Library arrives in Phase 2): the
-Screenshots folder, newest first, with thumbnails. Exports are hidden."""
+Screenshots folder, newest first, with thumbnails. Exports are hidden.
+
+With `multi`, several shots can be picked: they're added in the order they
+were clicked, and each selected shot shows its number (1, 2, 3…)."""
 from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import (QDialog, QFileDialog, QHBoxLayout, QListView, QListWidget, QListWidgetItem,
-                               QPushButton, QVBoxLayout)
+from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter
+from PySide6.QtWidgets import (QAbstractItemView, QDialog, QFileDialog, QHBoxLayout, QListView, QListWidget,
+                               QListWidgetItem, QPushButton, QStyledItemDelegate, QVBoxLayout)
 
 from ..core import files
 from ..core.settings import cache_dir
@@ -18,18 +21,56 @@ from .workers import gallery_thumb, run_job
 SHOT_EXTS = {".png", ".jpg", ".jpeg"}
 
 
+class OrderBadges(QStyledItemDelegate):
+    """Draws the pick number (1, 2, 3…) on each selected shot."""
+
+    def __init__(self, picker, parent=None):
+        super().__init__(parent)
+        self.picker = picker
+
+    def paint(self, painter: QPainter, option, index):
+        super().paint(painter, option, index)
+        path = index.data(Qt.UserRole)
+        if path not in self.picker.order:
+            return
+        n = self.picker.order.index(path) + 1
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        r = option.rect
+        d = 26
+        circle = QRectF(r.right() - d - 8, r.top() + 8, d, d)
+        painter.setPen(QColor("#ffffff"))
+        painter.setBrush(QColor("#1d7a52"))
+        painter.drawEllipse(circle)
+        f = QFont(painter.font())
+        f.setBold(True)
+        f.setPointSizeF(10)
+        painter.setFont(f)
+        painter.drawText(circle, Qt.AlignCenter, str(n))
+        painter.restore()
+
+
 class ShotPicker(QDialog):
-    def __init__(self, ctx: AppContext, title: str = "Pick a screenshot", parent=None):
+    def __init__(self, ctx: AppContext, title: str = "Pick a screenshot", parent=None, multi: bool = False,
+                 limit: int = 0):
         super().__init__(parent)
         self.ctx = ctx
+        self.multi = multi
+        self.limit = limit if multi else 1          # 0 = no limit
+        self.order: list[str] = []                  # picked paths, in the order clicked
         self.setWindowTitle(title)
         self.resize(980, 680)
         self.chosen = ""
         lay = QVBoxLayout(self)
         top = QHBoxLayout()
         folder = ctx.screenshots_dir
-        top.addWidget(label(f"Newest first, from {files.display_path(folder)}" if folder else
-                            "No screenshots folder set. Choose one in Settings.", muted=True), 1)
+        where = (f"Newest first, from {files.display_path(folder)}" if folder else
+                 "No screenshots folder set. Choose one in Settings.")
+        if multi:
+            where += (" · Click shots to pick them; they're added in the order you click"
+                      + (f" (up to {limit})." if limit else "."))
+        self.where = label(where, muted=True, wrap=True)
+        top.addWidget(self.where, 1)
         self.size_row = SliderRow("Size", 90, 260, ctx.settings.picker_icon, lambda v: f"{v} px")
         self.size_row.setFixedWidth(200)
         self.size_row.valueChanged.connect(self._resize)
@@ -42,8 +83,12 @@ class ShotPicker(QDialog):
         self.list.setUniformItemSizes(True)
         self.list.setSpacing(6)
         self.list.setAccessibleName("Screenshots")
-        self.list.itemDoubleClicked.connect(lambda it: self._choose(it.data(Qt.UserRole)))
-        self.list.itemSelectionChanged.connect(lambda: self.ok.setEnabled(bool(self.list.selectedItems())))
+        if multi:
+            self.list.setSelectionMode(QAbstractItemView.MultiSelection)
+            self.list.setItemDelegate(OrderBadges(self, self.list))
+        else:
+            self.list.itemDoubleClicked.connect(lambda it: self._choose(it.data(Qt.UserRole)))
+        self.list.itemSelectionChanged.connect(self._selection)
         lay.addWidget(self.list, 1)
         buttons = QHBoxLayout()
         browse = QPushButton("Browse for another image…")
@@ -52,16 +97,39 @@ class ShotPicker(QDialog):
         buttons.addStretch(1)
         cancel = QPushButton("Cancel")
         cancel.clicked.connect(self.reject)
-        self.ok = QPushButton("Use this shot")
+        self.ok = QPushButton("Add shots" if multi else "Use this shot")
         self.ok.setObjectName("Primary")
         self.ok.setEnabled(False)
-        self.ok.clicked.connect(lambda: self._choose(self.list.selectedItems()[0].data(Qt.UserRole)))
+        self.ok.clicked.connect(self._ok)
         buttons.addWidget(cancel)
         buttons.addWidget(self.ok)
         lay.addLayout(buttons)
         self._items: dict[str, QListWidgetItem] = {}
         self._resize(ctx.settings.picker_icon)
         self._fill()
+
+    def _selection(self):
+        picked = {it.data(Qt.UserRole) for it in self.list.selectedItems() if it.data(Qt.UserRole)}
+        self.order = [p for p in self.order if p in picked]
+        for it in self.list.selectedItems():               # newly clicked go to the end
+            path = it.data(Qt.UserRole)
+            if path and path not in self.order:
+                if self.limit and len(self.order) >= self.limit:
+                    self.list.blockSignals(True)
+                    it.setSelected(False)
+                    self.list.blockSignals(False)
+                    continue
+                self.order.append(path)
+        n = len(self.order)
+        self.ok.setEnabled(n > 0)
+        if self.multi:
+            self.ok.setText(f"Add {n} shot{'s' if n != 1 else ''}" if n else "Add shots")
+        self.list.viewport().update()
+
+    def _ok(self):
+        if self.order:
+            self.chosen_list = list(self.order)
+            self._choose(self.order[0])
 
     def _resize(self, v):
         self.ctx.settings.picker_icon = int(v)
@@ -95,6 +163,8 @@ class ShotPicker(QDialog):
         path, _ = QFileDialog.getOpenFileName(self, "Choose an image", self.ctx.screenshots_dir or str(Path.home()),
                                               "Images (*.png *.jpg *.jpeg)")
         if path:
+            self.order = [path]
+            self.chosen_list = [path]
             self._choose(path)
 
     def _choose(self, path):
@@ -107,3 +177,9 @@ class ShotPicker(QDialog):
 def pick_shot(ctx: AppContext, parent=None, title: str = "Pick a screenshot") -> str:
     dlg = ShotPicker(ctx, title, parent)
     return dlg.chosen if dlg.exec() else ""
+
+
+def pick_shots(ctx: AppContext, parent=None, title: str = "Add images", limit: int = 0) -> list[str]:
+    """Several shots, in the order they were clicked."""
+    dlg = ShotPicker(ctx, title, parent, multi=True, limit=limit)
+    return list(getattr(dlg, "chosen_list", [])) if dlg.exec() else []

@@ -13,7 +13,7 @@ from ..core.fonts import pick_default, split_key
 from ..core.model import ModProject
 from ..core.settings import cache_dir
 from .context import AppContext
-from .widgets import FontCombo, Segmented, label, pil_to_pixmap
+from .widgets import KIND_TIPS, FontCombo, Segmented, label, pil_to_pixmap
 from .workers import gallery_thumb, run_job
 
 NAME_PLACEHOLDER = "e.g. Pine Harbour or Garden Benches"
@@ -43,6 +43,7 @@ class NewModCard(QFrame):
         self.name.returnPressed.connect(self._create)
         lay.addWidget(self.name)
         self.kind = Segmented([("map", "Map"), ("asset", "Asset")], "map")
+        self.kind.set_tooltips(KIND_TIPS)
         lay.addWidget(self.kind)
         lay.addWidget(label("Title font", field=True))
         lay.addWidget(label("Picked fresh for each map or asset.", muted=True))
@@ -123,7 +124,10 @@ class RecentCard(QFrame):
             detail = f"{'Asset' if recent.kind == 'asset' else 'Map'} · edited {files.ago(recent.modified)}"
         texts.addWidget(label(detail, muted=True))
         lay.addLayout(texts, 1)
-        more = QPushButton("⋯")
+        from . import icons
+        more = QPushButton()
+        icons.set_icon(more, "more", 18)
+        more.setToolTip("Rename or move this mod to the Recycle Bin")
         more.setObjectName("IconButton")
         more.setAccessibleName(f"More for {recent.name}")
         more.setFixedSize(36, 36)

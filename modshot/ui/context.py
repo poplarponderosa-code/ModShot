@@ -17,6 +17,7 @@ class AppContext(QObject):
     imagesChanged = Signal()      # shared Images folder reloaded
     guidesChanged = Signal()
     foldersChanged = Signal()
+    themeChanged = Signal()
 
     def __init__(self, settings: Settings, fonts: FontResolver, parent=None):
         super().__init__(parent)
@@ -63,6 +64,14 @@ class AppContext(QObject):
             self.settings.save()
         except OSError:
             pass
+
+    def set_theme(self, mode: str) -> None:
+        """"system", "light" or "dark": applied straight away and remembered."""
+        from . import theme
+        self.settings.theme = mode
+        self.save()
+        theme.apply(mode)
+        self.themeChanged.emit()
 
     def brand_edited(self) -> None:
         self.save()
