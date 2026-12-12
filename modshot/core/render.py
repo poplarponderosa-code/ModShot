@@ -157,13 +157,22 @@ def missing_image(name: str, fonts: FontResolver) -> Image.Image:
     return img
 
 
-def boost_picture(img: Image.Image, amount: float) -> Image.Image:
-    """Picture boost: a little more saturation and contrast (amount 0..1)."""
+def boost_picture(img: Image.Image, amount: float,
+                  tone: tuple[float, float, float] = (0.0, 0.0, 0.0)) -> Image.Image:
+    """Picture boost: a little more saturation and contrast (amount 0..1), then the
+    Advanced sliders: brightness, contrast and saturation (each -1..1, 0 = unchanged;
+    ±1 is ±50%)."""
     amount = max(0.0, min(1.0, amount))
-    if amount <= 0:
-        return img
-    img = ImageEnhance.Color(img).enhance(1.0 + 0.4 * amount)
-    return ImageEnhance.Contrast(img).enhance(1.0 + 0.2 * amount)
+    bri, con, sat = (max(-1.0, min(1.0, float(v))) for v in tone)
+    sat_f = (1.0 + 0.4 * amount) * (1.0 + 0.5 * sat)
+    con_f = (1.0 + 0.2 * amount) * (1.0 + 0.5 * con)
+    if bri:
+        img = ImageEnhance.Brightness(img).enhance(1.0 + 0.5 * bri)
+    if abs(sat_f - 1.0) > 1e-6:
+        img = ImageEnhance.Color(img).enhance(sat_f)
+    if abs(con_f - 1.0) > 1e-6:
+        img = ImageEnhance.Contrast(img).enhance(con_f)
+    return img
 
 
 # ---------------------------------------------------------------------------
@@ -447,8 +456,8 @@ def _draw_border(base: Image.Image, border: Border) -> None:
 # ---------------------------------------------------------------------------
 
 def render(source: Image.Image, crop: Crop, layout: Layout, out_w: int, out_h: int, ctx: RenderContext,
-           boost: float = 0.0, captions: list[TextLayer] | None = None, fast: bool = False
-           ) -> tuple[Image.Image, list[Hit]]:
+           boost: float = 0.0, captions: list[TextLayer] | None = None, fast: bool = False,
+           tone: tuple[float, float, float] = (0.0, 0.0, 0.0)) -> tuple[Image.Image, list[Hit]]:
     """Draw one picture at out_w × out_h.
 
     `source` may be the full screenshot or a smaller proxy: the crop is relative.
@@ -460,7 +469,7 @@ def render(source: Image.Image, crop: Crop, layout: Layout, out_w: int, out_h: i
     c = fit_crop(crop, sw, sh, out_w / out_h)
     resample = Image.BILINEAR if fast else Image.LANCZOS
     base = source.convert("RGB").resize((out_w, out_h), resample, box=crop_box(c, sw, sh))
-    base = boost_picture(base, boost).convert("RGBA")
+    base = boost_picture(base, boost, tone).convert("RGBA")
     draw = ImageDraw.Draw(base)
 
     texts: dict[tuple[str, int], tuple[TextLayer, dict]] = {}

@@ -363,11 +363,29 @@ class BrandKit(Record):
 # A mod project
 # ---------------------------------------------------------------------------
 
+TONE_FIELDS = ("boost", "brightness", "contrast", "saturation")
+
+
+class Tone:
+    """Picture boost (0..1, saturation and contrast together) plus the Advanced
+    sliders: brightness, contrast and saturation, each -1..1 with 0 = unchanged."""
+
+    def tone(self) -> tuple[float, float, float]:
+        return self.brightness, self.contrast, self.saturation
+
+    def copy_tone(self, other) -> None:
+        for k in TONE_FIELDS:
+            setattr(self, k, getattr(other, k))
+
+
 @dataclass
-class Picture(Record):
+class Picture(Record, Tone):
     shot: str = ""                  # absolute path of the screenshot
     crop: Crop = field(default_factory=Crop)
     boost: float = 0.0              # picture boost, 0..1 (saturation and contrast)
+    brightness: float = 0.0         # Advanced, -1..1
+    contrast: float = 0.0
+    saturation: float = 0.0
     extra: dict = field(default_factory=dict)
 
     @classmethod
@@ -376,11 +394,14 @@ class Picture(Record):
 
 
 @dataclass
-class PreviewItem(Record):
+class PreviewItem(Record, Tone):
     id: str = ""
     shot: str = ""
     crop: Crop = field(default_factory=Crop)
     boost: float = 0.0
+    brightness: float = 0.0
+    contrast: float = 0.0
+    saturation: float = 0.0
     kind: str = "plain"             # "branded", "caption" or "plain"
     caption: str = ""
     extra: dict = field(default_factory=dict)
@@ -451,8 +472,20 @@ class ModProject(Record):
     def can_add_preview(self) -> bool:
         return len(self.previews) < MAX_PREVIEWS
 
+    @property
+    def is_map(self) -> bool:
+        return self.kind != "asset"
+
+    def image_label(self, index: int) -> str:
+        """What a filmstrip image is called: a map's first image is its Preview Image
+        (shown in the new-game menu); every other image is a Screenshot, numbered
+        among the Screenshots only."""
+        if self.is_map:
+            return "Preview Image" if index == 0 else f"Screenshot {index:02d}"
+        return f"Screenshot {index + 1:02d}"
+
     def add_preview(self, shot: str) -> PreviewItem | None:
-        """New previews: the first is Branded (the hero), the rest Plain."""
+        """New images: the first is Branded (Thumb → 16:9 branding), the rest Plain."""
         if not self.can_add_preview():
             return None
         item = PreviewItem(id=new_id(), shot=shot, kind="plain" if self.previews else "branded")

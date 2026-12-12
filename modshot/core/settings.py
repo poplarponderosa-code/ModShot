@@ -15,6 +15,7 @@ from .guides import DEFAULTS as GUIDE_DEFAULTS
 from .model import BrandKit, Record
 
 SETTINGS_FILE = "settings-2.json"
+TEXT_OUTLINE_DEFAULT = {"enabled": False, "color": "#000000", "width": 0.003}
 
 
 def app_data_dir() -> Path:
@@ -46,6 +47,7 @@ class Settings(Record):
     theme: str = "system"            # "system", "light" or "dark"
     brand: BrandKit = field(default_factory=BrandKit)
     guides: dict = field(default_factory=lambda: dict(GUIDE_DEFAULTS))   # one setting for every format
+    text_outline: dict = field(default_factory=lambda: dict(TEXT_OUTLINE_DEFAULT))   # last used, for new text
     picker_icon: int = 140
     last_update_check: float = 0.0
     window_geometry: str = ""
@@ -69,6 +71,9 @@ class Settings(Record):
         g = dict(GUIDE_DEFAULTS)
         g.update(s.guides if isinstance(s.guides, dict) else {})
         s.guides = g
+        o = dict(TEXT_OUTLINE_DEFAULT)
+        o.update(s.text_outline if isinstance(s.text_outline, dict) else {})
+        s.text_outline = o
         return s
 
     def save(self, path: Path | None = None) -> None:

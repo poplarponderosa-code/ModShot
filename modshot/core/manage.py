@@ -45,7 +45,7 @@ def classify(name: str) -> str:
         return OTHER
     if low.startswith("thumbnail_"):
         return THUMBNAIL
-    if low.startswith("preview_"):
+    if low.startswith(("preview_", "screenshot_")):
         return PREVIEW
     if low.startswith("youtube_"):
         return YT_EXPORT

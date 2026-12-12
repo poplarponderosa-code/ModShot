@@ -9,7 +9,8 @@ from PIL import Image, ImageDraw
 
 from modshot.core import guides, images, layout, naming, projects, styles
 from modshot.core.fonts import FontResolver, scan_fonts
-from modshot.core.model import (Banner, BrandKit, Crop, ImageLayer, Layout, ModProject, Outline, TextLayer,
+from modshot.core.model import (Banner, BrandKit, Crop, ImageLayer, Layout, ModProject, Outline, PreviewItem,
+                                TextLayer,
                                 default_crop, fit_crop, pan_crop, zoom_crop)
 from modshot.core.render import RenderContext, render, text_geometry
 from modshot.core.settings import Settings
@@ -392,28 +393,58 @@ def test_projects_save_load_and_recent(tmp_path):
 
 def test_export_names():
     assert naming.thumb_name("Pine: Harbour?", "png") == "Thumbnail_Pine Harbour.png"
-    assert naming.preview_name("Pine Harbour", 1, "jpg") == "Preview_Pine Harbour_01.jpg"
-    assert naming.preview_name("Pine Harbour", 10, "png") == "Preview_Pine Harbour_10.png"
+    assert naming.preview_image_name("Pine Harbour", "jpg") == "Preview_Pine Harbour.jpg"
+    assert naming.screenshot_name("Pine Harbour", 1, "jpg") == "Screenshot_Pine Harbour_01.jpg"
+    assert naming.screenshot_name("Pine Harbour", 10, "png") == "Screenshot_Pine Harbour_10.png"
+    # a map: Preview Image first, then Screenshots numbered from 01 among themselves
+    assert naming.image_names("Pine Harbour", 3, "jpg", is_map=True) == [
+        "Preview_Pine Harbour.jpg", "Screenshot_Pine Harbour_01.jpg", "Screenshot_Pine Harbour_02.jpg"]
+    # an asset: every image is a Screenshot
+    assert naming.image_names("Garden Benches", 2, "jpg", is_map=False) == [
+        "Screenshot_Garden Benches_01.jpg", "Screenshot_Garden Benches_02.jpg"]
+    assert len(naming.image_names("X", 10, "jpg", is_map=False)) == 10
+    assert naming.image_names("X", 10, "jpg", is_map=True)[-1] == "Screenshot_X_09.jpg"
+    assert naming.image_names("X", 0, "jpg", is_map=True) == []
+
+
+def test_image_labels():
+    m = mod()
+    assert [m.image_label(i) for i in range(3)] == ["Preview Image", "Screenshot 01", "Screenshot 02"]
+    m.kind = "asset"
+    assert [m.image_label(i) for i in range(3)] == ["Screenshot 01", "Screenshot 02", "Screenshot 03"]
 
 
 def test_export_plan_recycles_only_this_mods_exports(tmp_path):
     for n in ["Thumbnail_Pine Harbour.png", "thumbnail_pine harbour.JPG",
-              "Preview_Pine Harbour_01.jpg", "Preview_Pine Harbour_02.png", "Preview_Pine Harbour_05.jpg",
+              "Preview_Pine Harbour.png", "Screenshot_Pine Harbour_01.jpg", "screenshot_pine harbour_02.PNG",
+              "Screenshot_Pine Harbour_07.jpg",
               # not this mod's export names: never touched
-              "Preview_Pine Harbour_1.png", "Preview_Pine Harbour Extra_01.jpg", "Preview_Pine Harbour_2_01.jpg",
+              "Preview_Pine Harbour_01.jpg", "Preview_Pine Harbour Extra.jpg", "Preview_Pine Harbour_2.jpg",
+              "Screenshot_Pine Harbour_1.png", "Screenshot_Pine Harbour Extra_01.jpg",
+              "Screenshot_Pine Harbour_2_01.jpg", "Screenshot_Pine Harbour.jpg",
               "Thumbnail_Pine Harbour_2.png", "Thumbnail_Pine.png", "Shot_Thumb_Pine Harbour_2026-12-03_143205.png",
-              "Preview_Pine Harbour_01.jpg.json"]:
+              "Screenshot_Pine Harbour_01.jpg.json", "Preview_Pine Harbour.jpg.json"]:
         (tmp_path / n).write_bytes(b"x")
     plan = naming.plan_export(tmp_path, "Pine Harbour", thumb_fmt="png", preview_count=3, preview_fmt="jpg")
     assert plan.thumb.name == "Thumbnail_Pine Harbour.png"
-    assert [p.name for p in plan.previews] == [f"Preview_Pine Harbour_0{i}.jpg" for i in (1, 2, 3)]
+    assert [p.name for p in plan.previews] == ["Preview_Pine Harbour.jpg", "Screenshot_Pine Harbour_01.jpg",
+                                               "Screenshot_Pine Harbour_02.jpg"]
     assert sorted(p.name.lower() for p in plan.recycle) == sorted(n.lower() for n in [
-        "Thumbnail_Pine Harbour.png", "thumbnail_pine harbour.JPG", "Preview_Pine Harbour_01.jpg",
-        "Preview_Pine Harbour_02.png", "Preview_Pine Harbour_05.jpg"])
+        "Thumbnail_Pine Harbour.png", "thumbnail_pine harbour.JPG", "Preview_Pine Harbour.png",
+        "Screenshot_Pine Harbour_01.jpg", "screenshot_pine harbour_02.PNG", "Screenshot_Pine Harbour_07.jpg"])
     assert all(naming.is_this_mods_export(p, "Pine Harbour") for p in plan.recycle)
-    assert not naming.is_this_mods_export(tmp_path / "Preview_Pine Harbour_1.png", "Pine Harbour")
+    for other in ("Screenshot_Pine Harbour_1.png", "Preview_Pine Harbour_01.jpg", "Preview_Pine Harbour_2.jpg"):
+        assert not naming.is_this_mods_export(tmp_path / other, "Pine Harbour")
     only_thumb = naming.plan_export(tmp_path, "Pine Harbour", thumb_fmt="jpg")
     assert len(only_thumb.recycle) == 2 and only_thumb.previews == []
+
+
+def test_switching_to_asset_recycles_the_old_preview_image(tmp_path):
+    for n in ["Preview_Pine Harbour.jpg", "Screenshot_Pine Harbour_01.jpg"]:
+        (tmp_path / n).write_bytes(b"x")
+    plan = naming.plan_export(tmp_path, "Pine Harbour", preview_count=2, preview_fmt="jpg", is_map=False)
+    assert [p.name for p in plan.previews] == ["Screenshot_Pine Harbour_01.jpg", "Screenshot_Pine Harbour_02.jpg"]
+    assert sorted(p.name for p in plan.recycle) == ["Preview_Pine Harbour.jpg", "Screenshot_Pine Harbour_01.jpg"]
 
 
 # ---------------------------------------------------------------------------
@@ -543,8 +574,8 @@ def test_build_exports_uses_the_format_sizes_and_types(tmp_path, fonts):
     m.previews[1].kind, m.previews[1].caption = "caption", "Harbour"
     plan = exporting.plan_for(m, tmp_path, thumb=True, previews=True)
     items = exporting.build_exports(m, brand(), ctx(fonts, name=m.name), plan, lambda p: Image.open(p))
-    assert [i.path.name for i in items] == ["Thumbnail_Pine Harbour.png", "Preview_Pine Harbour_01.jpg",
-                                            "Preview_Pine Harbour_02.jpg"]
+    assert [i.path.name for i in items] == ["Thumbnail_Pine Harbour.png", "Preview_Pine Harbour.jpg",
+                                            "Screenshot_Pine Harbour_01.jpg"]
     import io
     thumb = Image.open(io.BytesIO(items[0].data.data))
     assert thumb.size == (1024, 1024) and thumb.format == "PNG"
@@ -558,8 +589,8 @@ def test_build_exports_uses_the_format_sizes_and_types(tmp_path, fonts):
 def test_write_exports_recycles_only_this_mods_files_first(tmp_path, fonts):
     from modshot.core import exporting
     m = _export_mod(tmp_path, 1)
-    for n in ["Thumbnail_Pine Harbour.jpg", "Preview_Pine Harbour_01.jpg", "Preview_Pine Harbour_02.jpg",
-              "Preview_Pine Harbour Extra_01.jpg"]:
+    for n in ["Thumbnail_Pine Harbour.jpg", "Preview_Pine Harbour.jpg", "Screenshot_Pine Harbour_01.jpg",
+              "Screenshot_Pine Harbour Extra_01.jpg"]:
         (tmp_path / n).write_bytes(b"old")
     plan = exporting.plan_for(m, tmp_path, thumb=True, previews=True)
     items = exporting.build_exports(m, brand(), ctx(fonts, name=m.name), plan, lambda p: Image.open(p))
@@ -570,16 +601,25 @@ def test_write_exports_recycles_only_this_mods_files_first(tmp_path, fonts):
             binned.append(p.name)
             p.rename(tmp_path / (p.name + ".binned"))
     written, recycled = exporting.write_exports(items, plan, m.name, fake_bin)
-    assert sorted(binned) == ["Preview_Pine Harbour_01.jpg", "Preview_Pine Harbour_02.jpg",
+    assert sorted(binned) == ["Preview_Pine Harbour.jpg", "Screenshot_Pine Harbour_01.jpg",
                               "Thumbnail_Pine Harbour.jpg"]
-    assert (tmp_path / "Preview_Pine Harbour Extra_01.jpg").read_bytes() == b"old"
+    assert (tmp_path / "Screenshot_Pine Harbour Extra_01.jpg").read_bytes() == b"old"
     assert (tmp_path / "Thumbnail_Pine Harbour.png").stat().st_size > 1000
-    assert (tmp_path / "Preview_Pine Harbour_01.jpg").read_bytes() != b"old"
+    assert (tmp_path / "Preview_Pine Harbour.jpg").read_bytes() != b"old"
+    assert not (tmp_path / "Screenshot_Pine Harbour_01.jpg").exists()     # one image: only the Preview Image
     assert not list(tmp_path.glob("*.tmp"))
     # a recycle list with someone else's file is refused before anything happens
-    plan.recycle.append(tmp_path / "Preview_Pine Harbour Extra_01.jpg")
+    plan.recycle.append(tmp_path / "Screenshot_Pine Harbour Extra_01.jpg")
     with pytest.raises(exporting.ExportError):
         exporting.write_exports(items, plan, m.name, fake_bin)
+
+
+def test_asset_exports_are_all_screenshots(tmp_path, fonts):
+    from modshot.core import exporting
+    m = _export_mod(tmp_path, 2)
+    m.kind = "asset"
+    plan = exporting.plan_for(m, tmp_path, thumb=False, previews=True)
+    assert [p.name for p in plan.previews] == ["Screenshot_Pine Harbour_01.jpg", "Screenshot_Pine Harbour_02.jpg"]
 
 
 def test_failed_recycle_writes_nothing(tmp_path, fonts):
@@ -594,3 +634,45 @@ def test_failed_recycle_writes_nothing(tmp_path, fonts):
     with pytest.raises(exporting.ExportError):
         exporting.write_exports(items, plan, m.name, broken_bin)
     assert (tmp_path / "Thumbnail_Pine Harbour.png").read_bytes() == b"old"
+
+
+# ---------------------------------------------------------------------------
+# Picture tone, guides switch, text outline memory
+# ---------------------------------------------------------------------------
+
+def test_advanced_tone(fonts):
+    from modshot.core.render import boost_picture
+    src = Image.new("RGB", (10, 10), (100, 100, 100))
+    assert boost_picture(src, 0.0, (0.0, 0.0, 0.0)).getpixel((5, 5)) == (100, 100, 100)
+    assert boost_picture(src, 0.0, (0.5, 0.0, 0.0)).getpixel((5, 5))[0] > 110
+    assert boost_picture(src, 0.0, (-0.5, 0.0, 0.0)).getpixel((5, 5))[0] < 90
+    p = ModProject().thumb
+    p.brightness, p.contrast, p.saturation, p.boost = 0.2, -0.1, 0.3, 0.5
+    assert p.tone() == (0.2, -0.1, 0.3)
+    q = PreviewItem()
+    q.copy_tone(p)
+    assert (q.boost, q.tone()) == (0.5, (0.2, -0.1, 0.3))
+    again = ModProject.from_dict(ModProject(thumb=p).to_dict())
+    assert again.thumb.tone() == (0.2, -0.1, 0.3)
+
+
+def test_guides_switch_keeps_none_and_remembers_the_type():
+    from modshot.core import guides
+    g = dict(guides.DEFAULTS)
+    guides.set_type(g, "golden")
+    assert g["guides"] == "golden"
+    guides.set_on(g, False)
+    assert g["guides"] == "none" and not guides.is_on(g) and guides.current_type(g) == "golden"
+    guides.set_type(g, "diagonals")            # changing the type while off keeps it off
+    assert g["guides"] == "none"
+    guides.set_on(g, True)
+    assert g["guides"] == "diagonals"
+    assert "none" not in guides.TYPES
+
+
+def test_text_outline_setting_defaults_off(tmp_path):
+    s = Settings.load(tmp_path / "missing.json")
+    assert s.text_outline["enabled"] is False
+    s.text_outline["enabled"] = True
+    s.save(tmp_path / "s.json")
+    assert Settings.load(tmp_path / "s.json").text_outline["enabled"] is True

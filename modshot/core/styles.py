@@ -9,7 +9,7 @@ from .model import (PREVIEW_ASPECT, THUMB_ASPECT, Banner, BrandKit, ImageLayer, 
                     Outline, Shadow, TextLayer)
 
 BUILTIN = ("Clean", "Banner", "Framed", "Label")
-SCRATCH = "From scratch"
+SCRATCH = "Custom"                  # a blank base with no effects
 LABEL_FONT = ("Segoe UI", "Bold")     # bold sans-serif that every Windows PC has
 
 

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg"}
-EXPORT_PREFIXES = ("thumbnail_", "preview_", "youtube_")
+EXPORT_PREFIXES = ("thumbnail_", "preview_", "screenshot_", "youtube_")
 _ILLEGAL = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
@@ -24,7 +24,7 @@ class ImageEntry:
 
 
 def is_export_name(name: str) -> bool:
-    """Exports and drafts hidden by "Hide exports": Thumbnail_, Preview_, YouTube_ and the
+    """Exports and drafts hidden by "Hide exports": Thumbnail_, Preview_, Screenshot_, YouTube_ and the
     mod's rough previews and finished images (YTShot_…_preview, YTShot_…_final)."""
     low = name.lower()
     if low.startswith("ytshot_") and os.path.splitext(low)[0].endswith(("_preview", "_final")):

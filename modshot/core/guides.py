@@ -8,7 +8,8 @@ height. Guides never appear in a saved image.
 from __future__ import annotations
 
 KINDS = ("thirds", "centre", "golden", "diagonals", "none")
-NAMES = {"thirds": "Rule of thirds", "centre": "Centre", "golden": "Golden ratio",
+TYPES = ("thirds", "centre", "golden", "diagonals")          # the choices shown; off is a switch
+NAMES = {"thirds": "Thirds", "centre": "Centre lines", "golden": "Golden ratio",
          "diagonals": "Diagonals", "none": "None"}
 LINE_RGBA = (255, 255, 255, 191)      # 0.75
 MARGIN_RGBA = (123, 216, 143, 230)    # 0.9
@@ -54,3 +55,32 @@ def snap_targets(kind, margins: bool, margin_pct: float) -> tuple[list[float], l
         xs += [m0, m1]
         ys += [m0, m1]
     return sorted(set(xs)), sorted(set(ys))
+
+
+# -- on/off switch and type (ModShot's settings) ------------------------------
+# Off is stored as "none", as the shared format writes it. The last type is
+# remembered in "guides_type" (ModShot-only) so switching back on restores it.
+
+def is_on(g: dict) -> bool:
+    return normalise(g.get("guides")) != "none"
+
+
+def current_type(g: dict) -> str:
+    kind = normalise(g.get("guides"))
+    if kind != "none":
+        return kind
+    remembered = g.get("guides_type")
+    return remembered if remembered in TYPES else "thirds"
+
+
+def set_on(g: dict, on: bool) -> None:
+    kind = current_type(g)
+    g["guides_type"] = kind
+    g["guides"] = kind if on else "none"
+
+
+def set_type(g: dict, kind: str) -> None:
+    kind = kind if kind in TYPES else "thirds"
+    g["guides_type"] = kind
+    if is_on(g):
+        g["guides"] = kind

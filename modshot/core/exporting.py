@@ -39,7 +39,7 @@ def preview_size(prefs: ExportPrefs, src_w: int, src_h: int, crop) -> tuple[int,
 @dataclass
 class ExportItem:
     path: Path
-    kind: str           # "thumb" or "preview"
+    kind: str           # "thumb" or "preview" (the Preview Image or a Screenshot)
     data: Encoded
 
     @property
@@ -50,7 +50,8 @@ class ExportItem:
 def plan_for(mod: ModProject, folder: str | Path, thumb: bool, previews: bool) -> naming.ExportPlan:
     p = mod.export
     return naming.plan_export(folder, mod.name, thumb_fmt=p.thumb_fmt if thumb else None,
-                              preview_count=len(mod.previews), preview_fmt=p.preview_fmt if previews else None)
+                              preview_count=len(mod.previews), preview_fmt=p.preview_fmt if previews else None,
+                              is_map=mod.kind != "asset")
 
 
 def build_exports(mod: ModProject, brand: BrandKit, ctx: RenderContext, plan: naming.ExportPlan,
@@ -63,7 +64,8 @@ def build_exports(mod: ModProject, brand: BrandKit, ctx: RenderContext, plan: na
     if plan.thumb:
         src = load(mod.thumb.shot)
         size = max(THUMB_SIZES[-1], min(THUMB_SIZES[0], int(p.thumb_size)))
-        img, _ = render(src, mod.thumb.crop, mod.thumb_layout, size, size, ctx, mod.thumb.boost)
+        img, _ = render(src, mod.thumb.crop, mod.thumb_layout, size, size, ctx, mod.thumb.boost,
+                        tone=mod.thumb.tone())
         out.append(ExportItem(plan.thumb, "thumb", encode(img, p.thumb_fmt, p.jpg_auto, p.jpg_quality)))
         if progress:
             progress(len(out), total)
@@ -71,7 +73,7 @@ def build_exports(mod: ModProject, brand: BrandKit, ctx: RenderContext, plan: na
         src = load(item.shot)
         w, h = preview_size(p, src.width, src.height, item.crop)
         img, _ = render(src, item.crop, styles.layout_for(mod, item), w, h, ctx, item.boost,
-                        styles.captions_for(brand, mod, item))
+                        styles.captions_for(brand, mod, item), tone=item.tone())
         out.append(ExportItem(target, "preview", encode(img, p.preview_fmt, p.jpg_auto, p.jpg_quality)))
         if progress:
             progress(len(out), total)
