@@ -45,8 +45,8 @@ Start with **New Mod** and a **Map / Asset** switch. The switch only changes def
 
 **Previews:**
 
-- A 16:9 filmstrip of up to 10 images. A "+" slot adds one and disappears at 10 (see open questions).
-- Drag to reorder. The first image is the hero.
+- A 16:9 filmstrip of up to 10 images in total. For a **map**, the first is the **Preview Image** (shown in the new-game menu) and the rest, up to 9, are **Screenshots** (shown only on PDX Mods). An **asset** has no Preview Image, so all of its up to 10 images are Screenshots. A "+" slot adds one and disappears at 10.
+- Drag to reorder. For a map, whichever image is first becomes the Preview Image.
 - Each preview is **Branded**, **Caption** or **Plain**.
   - Default: the first image is Branded (the thumbnail layout reworked for 16:9) and the rest are Plain.
   - One control applies branding to all, for creators who brand every image.
@@ -74,7 +74,7 @@ Start with **New Mod** and a **Map / Asset** switch. The switch only changes def
 
 - **Format-driven export:** the format sets size, file type and aspect. Anything else is under an "Advanced" fold.
 - **Style presets** (e.g. Clean, Banner, Framed) replace the separate banner and border controls. Each can be adjusted after picking.
-- **Automatic file names:** `Thumbnail_<Name>.png` and `Preview_<Name>_01.jpg` to `_10` in the Screenshots folder; `YouTube_<Name>.png` in the YouTube folder. **Open folder** after export. No save dialogs; exporting again replaces the file and sends the old one to the Recycle Bin.
+- **Automatic file names:** `Thumbnail_<Name>.png`, `Preview_<Name>.jpg` (maps only) and `Screenshot_<Name>_01.jpg` onward in the Screenshots folder; `YouTube_<Name>.png` in the YouTube folder. **Open folder** after export. No save dialogs; exporting again replaces the file and sends the old one to the Recycle Bin.
 - **Autosave everything.** No Save button.
 - **Edit on the canvas:** drag the logo and text, snapping to guides and safe zones.
 - **Real-size preview:** the thumbnail at the size it appears in the PDX Mods grid or YouTube search.
@@ -139,7 +139,7 @@ Each phase ends with a build to try on Windows before the next starts.
 - [x] **Library tools:** backup and Move to Recycle Bin stay, in one side panel. "Clean up by rule" is replaced by filters (Used, Older than 30 days, Not a shot). Library shows exports too (a filter hides them) and can back them up and recycle them.
 - [x] **"Marked as used":** a small list of file names in ModShot's own settings folder. Each Library scan removes names whose screenshot is gone, so it cleans itself up. Screenshots are never changed.
 - [x] **Who saves the layout:** ModShot saves your edits back into the shot's own `.json` (keeping unknown fields), so edits stay with the shot. The mod only writes that file once, at capture.
-- [x] **Where exports go:** no per-mod folders. PDX thumbnail and previews go to the CS2 Screenshots folder as `Thumbnail_<Name>.png` and `Preview_<Name>_01.jpg` to `_10`, ready to pick when publishing in the editor. YouTube thumbnails go to a folder set in Settings, as `YouTube_<Name>.png`.
+- [x] **Where exports go:** no per-mod folders. The PDX thumbnail, Preview Image and Screenshots go to the CS2 Screenshots folder as `Thumbnail_<Name>.png`, `Preview_<Name>.jpg` (maps only) and `Screenshot_<Name>_01.jpg` onward, ready to pick when publishing in the editor. YouTube thumbnails go to a folder set in Settings, as `YouTube_<Name>.png`.
 - [x] **Update banner:** the 2.0 release notes say "2.0 starts fresh: presets and settings from 1.x don't carry over."
 - [x] **Old files:** existing `YTShot_` shots stay readable as format-1 layouts in both apps (shared doc).
 - [x] **New names and format:** new captures are `Shot_<Format>_<Name>_<YYYY-MM-DD>_<HHMMSS>` with layout `format_version` 2, from both PMO and ModShot (shared doc).
@@ -161,4 +161,4 @@ Each phase ends with a build to try on Windows before the next starts.
 
 **Shelved**
 
-- Auto-grouping shots by an "active mod" set in the game.
+- Auto-grouping shots by an "active mod" set in the game. Possible later improvement: export a layered PSD (screenshot, logo and text as separate layers) that Photoshop and Affinity can open; text would come through as images, not editable type. Not planned for any phase yet.

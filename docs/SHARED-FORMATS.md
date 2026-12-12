@@ -21,7 +21,7 @@ Video Thumbnail Overlay is now **Photo Mode Overlay** (PMO). It frames shots for
 - `<Name>` is the optional Name field, with characters Windows doesn't allow removed. Left blank, it's dropped: `Shot_Thumb_2026-12-03_143205.png`.
 - **Reading a name back:** the format is the part after `Shot_`; the date and time are always the last two parts before any suffix; everything between is the name, so names with underscores still work.
 - The date and time are local time when the shot was taken. A file counts as a shot only if its whole name matches this pattern; any other file starting with Shot\_ is an ordinary image. If a name is still taken, add `_2`, `_3`. Prefix checks are case-insensitive. Dates still come from the file system.
-- `created_by` in the layout records which app made the shot. The neutral `Shot_` prefix avoids ModShot's `Thumbnail_` and `Preview_` export prefixes.
+- `created_by` in the layout records which app made the shot. The neutral `Shot_` prefix avoids ModShot's `Thumbnail_` and `Preview_` and Screenshot\_ export prefixes.
 - `YTShot_<Name>_<n>` and `capture_numbers.json` are retired for new captures. Both apps keep reading existing `YTShot_` shots as format-1 layouts.
 
 **Files for each capture**
