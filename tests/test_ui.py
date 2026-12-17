@@ -15,7 +15,7 @@ from modshot.core.fonts import FontResolver
 from modshot.core.model import ModProject
 from modshot.core.render import Hit
 from modshot.core.settings import Settings
-from modshot.ui import shot_picker
+from modshot.ui import shot_browser, shot_picker
 from modshot.ui.context import AppContext
 
 LONG = "Shot_Preview_A_Really_Long_Map_Name_For_The_Harbour_District_2026-12-03_143205"
@@ -52,16 +52,16 @@ def click(view, row):
 
 
 def names(dlg):
-    return [dlg.model.index(r, 0).data() for r in range(dlg.model.rowCount())]
+    return [dlg.browser.model.index(r, 0).data() for r in range(dlg.browser.model.rowCount())]
 
 
 def test_picker_hides_copies_and_sorts(ctx):
     dlg = open_picker(ctx)
-    assert dlg.views.currentWidget() is dlg.icons and ctx.settings.picker_view == "large"
+    assert dlg.browser.views.currentWidget() is dlg.browser.icons and ctx.settings.picker_view == "large"
     assert sorted(names(dlg)) == sorted(["a.png", "b.png", "c.png", f"{LONG}.png"])
     QTest.mouseClick(dlg.view_buttons.buttons["list"], Qt.LeftButton)
-    assert dlg.views.currentWidget() is dlg.table and dlg.model.columnCount() == 2
-    head = dlg.table.header()
+    assert dlg.browser.views.currentWidget() is dlg.browser.table and dlg.browser.model.columnCount() == 2
+    head = dlg.browser.table.header()
     at = QPoint(head.sectionViewportPosition(0) + 20, head.height() // 2)
     QTest.mouseClick(head.viewport(), Qt.LeftButton, Qt.NoModifier, at)
     first = names(dlg)
@@ -69,28 +69,28 @@ def test_picker_hides_copies_and_sorts(ctx):
     QTest.mouseClick(head.viewport(), Qt.LeftButton, Qt.NoModifier, at)
     assert first == sorted(first, key=str.lower) and names(dlg) == first[::-1]
     dlg.reject()
-    assert open_picker(ctx).views.currentWidget().objectName() == "Shots"
+    assert open_picker(ctx).browser.views.currentWidget().objectName() == "Shots"
     assert ctx.settings.picker_view == "list"
 
 
 def test_picker_count_limit_and_order_across_views(ctx):
     dlg = open_picker(ctx, limit=2)
     assert dlg.count.text() == "You can select up to 2 images" and not dlg.ok.isEnabled()
-    click(dlg.icons, 2)
+    click(dlg.browser.icons, 2)
     assert dlg.count.text() == "1 selected · you can select 1 more image"
-    first = dlg.model.index(2, 0).data(shot_picker.PATH_ROLE)
+    first = dlg.browser.model.index(2, 0).data(shot_browser.PATH_ROLE)
     for view in ("small", "list", "medium", "list"):
         dlg.set_view(view)
-        assert dlg.order == [first]
-    click(dlg.table, 0)
-    second = dlg.model.index(0, 0).data(shot_picker.PATH_ROLE)
-    assert dlg.order == [first, second] and "most you can add" in dlg.count.text()
-    click(dlg.table, 1)                         # over the limit: not picked
-    assert dlg.order == [first, second] and dlg.number(second) == 2
-    dlg.model.sort(0)                           # sorting keeps the picks
-    assert dlg.order == [first, second]
-    click(dlg.table, [dlg.model.index(r, 0).data(shot_picker.PATH_ROLE) for r in range(4)].index(first))
-    assert dlg.order == [second] and dlg.number(second) == 1
+        assert dlg.browser.order == [first]
+    click(dlg.browser.table, 0)
+    second = dlg.browser.model.index(0, 0).data(shot_browser.PATH_ROLE)
+    assert dlg.browser.order == [first, second] and "most you can add" in dlg.count.text()
+    click(dlg.browser.table, 1)                         # over the limit: not picked
+    assert dlg.browser.order == [first, second] and dlg.browser.number(second) == 2
+    dlg.browser.model.sort(0)                           # sorting keeps the picks
+    assert dlg.browser.order == [first, second]
+    click(dlg.browser.table, [dlg.browser.model.index(r, 0).data(shot_browser.PATH_ROLE) for r in range(4)].index(first))
+    assert dlg.browser.order == [second] and dlg.browser.number(second) == 1
     dlg.set_view("large")
     QTest.mouseClick(dlg.ok, Qt.LeftButton)
     assert dlg.chosen_list == [second]
@@ -98,12 +98,12 @@ def test_picker_count_limit_and_order_across_views(ctx):
 
 def test_picker_shows_whole_names_in_every_view(ctx):
     dlg = open_picker(ctx)
-    for view, width in shot_picker.PICTURE_W.items():
+    for view, width in shot_browser.PICTURE_W.items():
         dlg.set_view(view)
-        lines = shot_picker.wrap_name(f"{LONG}.png", dlg.icons.font(), width)
+        lines = shot_browser.wrap_name(f"{LONG}.png", dlg.browser.icons.font(), width)
         assert "".join(lines) == f"{LONG}.png", view
-        assert len(lines) <= dlg.tiles.lines
-        cell = dlg.icons.gridSize()
+        assert len(lines) <= dlg.browser.tiles.lines
+        cell = dlg.browser.icons.gridSize()
         assert cell.width() >= width and cell.height() >= width * 9 / 16 + len(lines) * 10
 
 
@@ -112,8 +112,8 @@ def test_one_very_long_name_does_not_stretch_every_cell(ctx):
     for i in range(30):
         Image.new("RGB", (64, 36)).save(Path(ctx.screenshots_dir) / f"s{i}.png")
     dlg = open_picker(ctx)
-    assert dlg.tiles.lines == 1
-    short = shot_picker.wrap_name(f"{LONG}.png", dlg.icons.font(), dlg.tiles.width, 1)[0]
+    assert dlg.browser.tiles.lines == 1
+    short = shot_browser.wrap_name(f"{LONG}.png", dlg.browser.icons.font(), dlg.browser.tiles.width, 1)[0]
     assert "…" in short and short.startswith("Shot_Preview") and short.endswith("143205.png")
 
 

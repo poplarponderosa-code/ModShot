@@ -96,7 +96,7 @@ QPushButton#Primary {{ background: {c['accent']}; color: {c['accent_text']}; bor
 QPushButton#Primary:hover {{ background: {c['accent']}; }}
 QPushButton#IconButton {{ background: transparent; border: none; padding: 6px; border-radius: 7px; }}
 QPushButton#IconButton:hover {{ background: {c['hover']}; }}
-QPushButton#Chip {{ border-radius: 14px; padding: 4px 12px; }}
+QPushButton#Chip {{ border-radius: 12px; padding: 4px 12px; min-height: 18px; }}
 QPushButton#LinkButton {{ background: transparent; border: none; color: {c['muted']}; padding: 4px 0;
     text-align: left; }}
 QPushButton#LinkButton:hover {{ color: {c['text']}; }}

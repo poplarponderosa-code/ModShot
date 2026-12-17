@@ -36,6 +36,7 @@ class ExportDialog(QDialog):
         self.ctx, self.mod, self.on_prefs_changed = ctx, mod, on_prefs_changed
         self.folder = ctx.screenshots_dir
         self.result_info: tuple[list, list] | None = None
+        self.used_shots: list[str] = []         # the screenshots that went into the export
         self.setWindowTitle(f"Export {mod.name}")
         self.setMinimumWidth(620)
         lay = QVBoxLayout(self)
@@ -203,6 +204,9 @@ class ExportDialog(QDialog):
                 self.refresh()
                 return
         self._busy(True, "Saving…")
+        shots = [self.mod.thumb.shot] if plan.thumb else []
+        shots += [p.shot for p, _ in zip(self.mod.previews, plan.previews)]
+        self.used_shots = list(dict.fromkeys(shots))
         run_job(exporting.write_exports, items, plan, self.mod.name, done=self._written, failed=self._failed)
 
     def _written(self, res):

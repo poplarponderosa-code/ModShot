@@ -12,7 +12,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea,
                                QVBoxLayout, QWidget)
 
-from ..core import exporting
+from ..core import exporting, library
 from ..core import layout as shared
 from ..core import projects, styles
 from ..core.history import History
@@ -641,6 +641,19 @@ class ModEditor(QWidget):
             pic.crop = Crop()
             self._ensure_sources()
             self.structure_edited()
+
+    def use_shot(self, shot, role: str, use_layout: bool):
+        """A shot opened from Library goes into this mod, as one undo step."""
+        if self.mod is None:
+            return
+        added = library.add_to_mod(self.mod, shot, role, use_layout)
+        if added is None:
+            return
+        self.canvas.select(None)
+        self.current = ("preview", added) if added else ("thumb", "")
+        self._ensure_sources()
+        self.structure_edited()
+        self.select(self.current)
 
     def reset_crop(self):
         pic = self.current_picture()

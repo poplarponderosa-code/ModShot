@@ -89,6 +89,24 @@ class Recent:
     status: str = "ok"          # "ok", "too_new" or "broken"
 
 
+def shots_in_mods(root: Path | None = None) -> dict[str, list[str]]:
+    """{screenshot path (normcase): names of the mods that use it}."""
+    out: dict[str, list[str]] = {}
+    for p in projects_dir(root).glob("*.json"):
+        try:
+            data = json.loads(p.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        previews = data.get("previews")
+        pictures = [data.get("thumb")] + (previews if isinstance(previews, list) else [])
+        name = str(data.get("name") or "Untitled")
+        for shot in {str(x.get("shot") or "") for x in pictures if isinstance(x, dict)} - {""}:
+            out.setdefault(os.path.normcase(shot), []).append(name)
+    return out
+
+
 def list_recent(root: Path | None = None) -> list[Recent]:
     """Every mod, most recently edited first."""
     out = []

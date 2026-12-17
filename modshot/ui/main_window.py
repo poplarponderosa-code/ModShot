@@ -1,20 +1,20 @@
-"""The main window: a header bar, the update banner, and the screens (start
-screen and Mod editor) in a stack."""
+"""The main window: a header bar, the update banner, and the screens (Mods,
+Library and the Mod editor) in a stack."""
 from __future__ import annotations
 
 import time
 
 from PySide6.QtCore import QByteArray, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton, QStackedWidget,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPushButton,
+                               QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import APP_NAME
-from ..core import updates
+from ..core import library, projects, updates
 from .context import AppContext
 from .settings_dialog import SettingsDialog
 from . import theme
-from .widgets import ThemeSwitch, icon_button, label
+from .widgets import ThemeSwitch, icon_button
 from .workers import run_job
 
 
@@ -66,6 +66,18 @@ class MainWindow(QMainWindow):
         hl.addWidget(name)
         self.header_slot = QHBoxLayout()       # screens put their own controls here
         hl.addLayout(self.header_slot, 1)
+        self.tabs = {}
+        self.header_slot.addSpacing(16)
+        for key, text, tip, go in (("mods", "Mods", "Make a mod's thumbnail and images", self.go_mods),
+                                   ("library", "Library", "Your screenshots", self.go_library)):
+            b = QPushButton(text)
+            b.setObjectName("TabButton")
+            b.setCheckable(True)
+            b.setToolTip(tip)
+            b.clicked.connect(go)
+            self.header_slot.addWidget(b)
+            self.tabs[key] = b
+        self.header_slot.addStretch(1)
         self.theme_switch = ThemeSwitch(theme.effective(ctx.settings.theme) == "dark")
         self.theme_switch.setToolTip("Light or dark mode")
         self.theme_switch.toggled.connect(lambda dark: ctx.set_theme("dark" if dark else "light"))
@@ -101,6 +113,56 @@ class MainWindow(QMainWindow):
         self.editor.exportRequested.connect(self.open_export)
         self.stack.addWidget(self.editor)
 
+        from .library_screen import LibraryScreen
+        self.library = LibraryScreen(self.ctx)
+        self.library.openShot.connect(self.open_shot)
+        self.library.message.connect(lambda text: self.toast.show_message(text, seconds=5.0))
+        self.stack.addWidget(self.library)
+        self.stack.currentChanged.connect(self._sync_tabs)
+        self._sync_tabs()
+
+    def _sync_tabs(self, *_):
+        in_library = self.stack.currentWidget() is self.library
+        self.tabs["library"].setChecked(in_library)
+        self.tabs["mods"].setChecked(not in_library)
+
+    def go_mods(self):
+        if self.stack.currentWidget() is self.editor:
+            self.editor.close_mod()             # saves, then shows the start screen
+        else:
+            self.show_start()
+        self._sync_tabs()
+
+    def go_library(self):
+        if self.stack.currentWidget() is self.editor:
+            self.editor.close_mod()
+        self.stack.setCurrentWidget(self.library)
+        self.setWindowTitle(f"Library · {APP_NAME}")
+        self._sync_tabs()
+
+    def open_shot(self, path: str):
+        """A shot from Library: ask which mod it goes in, then open that mod with it."""
+        from .open_shot import OpenShotDialog
+        dlg = OpenShotDialog(self.ctx, path, self)
+        if dlg.exec():
+            self.use_shot(dlg.mod, dlg.is_new, dlg.shot, dlg.role, dlg.use_layout)
+        dlg.deleteLater()
+
+    def use_shot(self, mod, is_new: bool, shot, role: str, use_layout: bool):
+        if is_new:                              # part of making the mod, so not an undo step
+            library.add_to_mod(mod, shot, role, use_layout)
+            try:
+                projects.save(mod)
+            except (OSError, projects.ProjectError) as exc:
+                QMessageBox.warning(self, "ModShot", f"Couldn't save the new mod:\n{exc}")
+                return
+            self.open_project(mod)
+            if mod.previews:
+                self.editor.select(("preview", mod.previews[0].id))
+        else:
+            self.open_project(mod)
+            self.editor.use_shot(shot, role, use_layout)
+
     def open_project(self, mod):
         self.editor.open(mod)
         self.stack.setCurrentWidget(self.editor)
@@ -122,6 +184,7 @@ class MainWindow(QMainWindow):
         if not dlg.exec() or not dlg.result_info:
             return
         written, recycled = dlg.result_info
+        self.library.mark_used(dlg.used_shots)
         text = f"Exported {len(written)} image{'s' if len(written) != 1 else ''}."
         if recycled:
             text += (f" {len(recycled)} old file{'s' if len(recycled) != 1 else ''} replaced: "

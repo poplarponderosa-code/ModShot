@@ -19,7 +19,8 @@ from .fonts import FontResolver
 from .locations import presets_dir
 from .model import (INTERNAL_FIELDS, PREVIEW, THUMB, Border, ImageLayer, Layout, TextLayer)
 
-FORMAT_VERSION = 1          # presets; format-2 layout files arrive in Phase 3
+FORMAT_VERSION = 1          # presets
+LAYOUT_VERSION = 2          # newest layout file ModShot reads; writing them arrives in Phase 3
 FORMATS = (THUMB, PREVIEW, "youtube")
 # YouTube's video length badge: bottom-right corner, (width, height) as fractions of the image.
 TIMESTAMP_ZONE = (0.12, 0.12)
@@ -31,9 +32,9 @@ class LayoutError(Exception):
     pass
 
 
-def _too_new(data: dict) -> bool:
+def _too_new(data: dict, newest: int = FORMAT_VERSION) -> bool:
     try:
-        return int(data.get("format_version", 1)) > FORMAT_VERSION
+        return int(data.get("format_version", 1)) > newest
     except (TypeError, ValueError):
         return True
 
@@ -42,15 +43,15 @@ TOO_NEW = ("{name} was made by a newer version of ModShot or Photo Mode Overlay.
            "Update ModShot to use it. The file hasn't been changed.")
 
 
-def load(path: str | Path) -> dict:
-    """Read a layout or preset file. Raises LayoutError if it can't be used."""
+def load(path: str | Path, newest: int = FORMAT_VERSION) -> dict:
+    """Read a layout or preset file (up to `newest` format_version). Raises LayoutError if it can't be used."""
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as exc:
         raise LayoutError(f"Couldn't read {Path(path).name}: {exc}") from exc
     if not isinstance(data, dict) or not isinstance(data.get("layers", []), list):
         raise LayoutError(f"{Path(path).name} isn't a layout file")
-    if _too_new(data):
+    if _too_new(data, newest):
         raise LayoutError(TOO_NEW.format(name=Path(path).name))
     return data
 

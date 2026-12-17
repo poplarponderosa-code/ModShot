@@ -335,7 +335,9 @@ def backup(file_list: list[FileInfo], backup_dir: str | Path, move: bool = False
                 shutil.move(str(info.path), str(target))
                 result["moved"] += 1
             else:
-                shutil.copy2(str(info.path), str(target))
+                tmp = target.with_name(target.name + ".tmp")
+                shutil.copy2(str(info.path), str(tmp))
+                os.replace(tmp, target)
                 result["copied"] += 1
         except OSError as exc:
             result["failed"].append(f"{info.name}: {exc}")

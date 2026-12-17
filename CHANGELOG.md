@@ -13,6 +13,13 @@ Phase 1, brand kit and Mod mode (phase builds are for testing only and are never
 - **Easier controls:** a click anywhere on a dropdown opens it; the mouse wheel never changes a slider, number or dropdown you scroll past; one set of line icons; tooltips on everything that needs one; a light/dark switch next to Settings.
 - Uses the Photo Mode Overlay shared folders.
 
+Phase 2, Library:
+- **Library** shows the game's Screenshots folder, sorted by the format in each shot's name: Thumb, Preview, YouTube, Not a shot and Exports. A shot's layout, rough preview, cropped copy and game ID file stay with it. Filters for Used and Older than 30 days, a Hide exports switch, and the same List, Small, Medium and Large views as Add images. New captures appear by themselves.
+- **Open a shot in a mod:** as the thumbnail or as one of the images, in a new mod or one you already have. The shot's crop, text and images come with it; they never replace a design you already have unless you switch that on, and Ctrl+Z undoes it.
+- **Used marks:** exporting a mod marks its screenshots as used (you can also mark them yourself). The list is kept by ModShot; screenshots are never changed.
+- **Import** copies other images (PNG, JPG or WebP) into the Screenshots folder without overwriting anything.
+- **Back up** and **Move to Recycle Bin** in the side panel work on whole shots. Before recycling, ModShot says which mods use the shot.
+
 ## 1.9.0
 Works with Video Thumbnail Overlay 0.3.0.
 - **Shots without a layout file** (the mod's "Save layout file for ModShot" switched off) now show on the YouTube tab, marked "no layout yet". They open with no layers, and **Save layout** creates the file. They also show in the PDX pickers and are no longer flagged as orphans in Screenshot Manager. If the layout file arrives just after the shot and you haven't edited it, ModShot reopens the shot with its layers.
