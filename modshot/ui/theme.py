@@ -138,6 +138,16 @@ QListWidget::item {{ border-radius: 6px; padding: 2px; color: {c['muted']}; }}
 QListWidget::item:selected {{ background: {c['accent_soft']}; color: {c['text']}; }}
 QListWidget::item:hover {{ background: {c['hover']}; }}
 
+QListView#Shots, QTreeView#Shots {{ background: {c['input']}; border: 1px solid {c['border']};
+    border-radius: 8px; padding: 4px; outline: none; }}
+QTreeView#Shots::item {{ border: none; padding: 0 8px; }}
+QTreeView#Shots::item:hover {{ background: {c['hover']}; }}
+QTreeView#Shots::item:selected {{ background: {c['accent_soft']}; color: {c['text']}; }}
+QTreeView#Shots QHeaderView {{ background: {c['input']}; border: none; }}
+QTreeView#Shots QHeaderView::section {{ background: {c['input']}; color: {c['muted']}; border: none;
+    border-bottom: 1px solid {c['border']}; padding: 6px 8px; font-weight: 600; }}
+QTreeView#Shots QHeaderView::section:hover {{ color: {c['text']}; }}
+
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 0; }}
 QScrollBar::handle:vertical {{ background: {c['border']}; border-radius: 5px; min-height: 30px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}

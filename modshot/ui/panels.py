@@ -112,12 +112,17 @@ class PictureSection(Section):
                          ("saturation", self.saturation)):
             row.set_value(int(round((getattr(pic, key) if pic else 0) * 50)))
         self.boost_all.setVisible(self.ed.current[0] == "preview")
+        self._update_reset()
+
+    def _update_reset(self):
+        pic = self.ed.current_picture()
         self.reset_tone.setEnabled(bool(pic) and any(getattr(pic, k) for k in TONE_FIELDS))
 
     def _tone(self, key, value):
         pic = self.ed.current_picture()
         if pic:
             setattr(pic, key, value)
+            self._update_reset()
             self.ed.picture_edited()
 
 

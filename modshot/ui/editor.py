@@ -67,7 +67,6 @@ class ModEditor(QWidget):
         stage.addWidget(self._build_canvas_bar())
         self.canvas = Canvas()
         self.canvas.set_guides(ctx.settings.guides)
-        self.canvas.setToolTip("Hold Alt while dragging to move freely without snapping.")
         stage.addWidget(self.canvas, 1)
         middle.addLayout(stage, 1)
         middle.addWidget(self._build_side())
