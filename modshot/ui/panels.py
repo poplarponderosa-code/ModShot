@@ -30,9 +30,9 @@ class Section(QFrame):
         self.lay = QVBoxLayout(self)
         self.lay.setContentsMargins(14, 12, 14, 14)
         self.lay.setSpacing(8)
-        head = QLabel(title)
-        head.setObjectName("StepTitle")
-        self.lay.addWidget(head)
+        self.head = QLabel(title)
+        self.head.setObjectName("StepTitle")
+        self.lay.addWidget(self.head)
         self._loading = False
 
     def add(self, w):
@@ -788,6 +788,7 @@ class ImageSection(Section):
             return
         self._loading = True
         is_shape = im.shape in shapes.NAMES
+        self.head.setText("Shape" if is_shape else "Image")
         self.shape_box.setVisible(is_shape)
         self.file_box.setVisible(not is_shape)
         if is_shape:

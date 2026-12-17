@@ -200,7 +200,7 @@ class ModEditor(QWidget):
         return bar
 
     def _build_side(self) -> QWidget:
-        scroll = QScrollArea()
+        scroll = self.side = QScrollArea()
         scroll.setObjectName("SideScroll")
         scroll.setWidgetResizable(True)
         scroll.setFixedWidth(380)
@@ -236,6 +236,7 @@ class ModEditor(QWidget):
         self._load_top_bar()
         self._ensure_sources()
         self.refresh_all()
+        self.side.verticalScrollBar().setValue(0)
         self.status.setText("Saved")
 
     def _load_top_bar(self):
@@ -690,6 +691,8 @@ class ModEditor(QWidget):
         self._loading_paths.discard(path)
         self.sources[path] = (proxy, small)
         self.full_sizes[path] = full_size
+        if self.mod is not None:
+            self.where.setText(self.where_text())
         self.canvas.set_output_size(*self.output_size())
         self._schedule_visuals()
 

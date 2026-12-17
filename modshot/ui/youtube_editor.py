@@ -212,7 +212,7 @@ class YouTubeEditor(ModEditor):
 
     def where_text(self) -> str:
         w, h = self.output_size()
-        text = f"YouTube thumbnail · 16:9 · {w} × {h}"
+        text = f"{w} × {h}"
         n = self.mod.slot_count
         return text + (f" · Picture {self.slot_index() + 1} of {n}" if n > 1 else "")
 
@@ -308,7 +308,7 @@ class YouTubeEditor(ModEditor):
         layout = yt.layout if self.layers_shown else Layout()
         img, hits = render_split(yt.split, pictures, sources, layout, w, h, self.ctx.render_ctx(yt.name),
                                  fast=self._dragging)
-        self.canvas.set_slots(area, notes)
+        self.canvas.set_slots(area, notes, yt.split.line_width)
         self.canvas.set_image(pil_to_qimage(img), hits)
         self.canvas.set_spot(self.spot_point())
         if self.sec_layers.isVisible():

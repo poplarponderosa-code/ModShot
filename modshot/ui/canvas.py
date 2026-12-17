@@ -95,6 +95,7 @@ class Canvas(QWidget):
         self._zone: tuple[float, float] | None = None        # timestamp zone: width, height
         self._area: list | None = None                       # outline of the slot being edited
         self._notes: list[tuple[float, float, float, str]] = []      # x, y, width, text in empty slots
+        self._line = 0.0
 
     # -- state ------------------------------------------------------------
     def set_accent(self, color: str):
@@ -126,9 +127,10 @@ class Canvas(QWidget):
         self._zone = zone
         self.update()
 
-    def set_slots(self, area: list | None, notes: list):
-        """The slot being edited (a polygon), and what to say in slots with no picture."""
-        self._area, self._notes = area, notes
+    def set_slots(self, area: list | None, notes: list, line: float = 0.0):
+        """The slot being edited (a polygon), what to say in slots with no picture, and the
+        dividing lines' thickness (the outline stays clear of them)."""
+        self._area, self._notes, self._line = area, notes, line
         self.update()
 
     def _at(self, x: float, y: float) -> QPointF:
@@ -223,8 +225,12 @@ class Canvas(QWidget):
         self._paint_guides(p, r)
         if self._area:
             p.setBrush(Qt.NoBrush)
-            p.setPen(QPen(self._accent, 4))         # half of it is outside the clip on the image's edge
-            p.drawPolygon(QPolygonF([self._at(x, y) for x, y in self._area]))
+            p.setPen(QPen(self._accent, 2))
+            corners = QPolygonF([self._at(x, y) for x, y in self._area])
+            box, inset = corners.boundingRect(), self._line * r.height() / 2 + 2
+            c, kx, ky = box.center(), 1 - 2 * inset / box.width(), 1 - 2 * inset / box.height()
+            p.drawPolygon(QPolygonF([QPointF(c.x() + (q.x() - c.x()) * kx, c.y() + (q.y() - c.y()) * ky)
+                                     for q in corners]))
         p.restore()
         self._paint_spot(p)
 

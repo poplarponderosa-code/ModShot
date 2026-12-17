@@ -20,6 +20,15 @@ Phase 2, Library:
 - **Import** copies other images (PNG, JPG or WebP) into the Screenshots folder without overwriting anything.
 - **Back up** and **Move to Recycle Bin** in the side panel work on whole shots. Before recycling, ModShot says which mods use the shot.
 
+Phase 3, YouTube mode and shared formats:
+- **YouTube** has its own tab: a thumbnail in its own session, starting from your brand kit. **Use title style from…** borrows a mod's name and title font. It shows where YouTube puts the video's length, and a switch hides the text and images for a moment.
+- **Several pictures in one thumbnail:** Single, Split in two (straight or slanted), Strips (3, 4 or 5) or Grid (2 × 2), with one colour and thickness for the dividing lines. Click an empty part to pick its screenshot, drag to move a picture, scroll to zoom.
+- **YouTube export:** YouTube_<Name>.png (or JPG) at the original size, 1080p, 1440p or 2160p, into a YouTube folder you choose once. The old file goes to the Recycle Bin. ModShot warns when a file is over YouTube's 50 MB.
+- **Shapes:** curved arrow, straight arrow, circle, underline and map pin, in any colour, with flip, rotation and an outline. **Spotlight** darkens the picture around a point you drag onto your subject. **A colour for each line** of a text.
+- **Edits stay with the shot:** when you close or export, changes to a shot's own design are saved in its layout file (format version 2), so they're there the next time you open it. A design made in the game is only replaced by edits that started from it, and split thumbnails never change a shot's file.
+- **Library** opens YouTube shots in YouTube mode, and **Send to YouTube** (or New shot from this, in the right-click menu) makes a new `Shot_…` capture from any picture. The numbered `YTShot_` names are no longer used for new shots; old ones still open.
+- **Back up / Restore** in Settings: presets, images and ModShot's settings as one zip file. Presets and images from a Photo Mode Overlay backup can be restored too. You see what changes first, and replaced files go to the Recycle Bin.
+
 ## 1.9.0
 Works with Video Thumbnail Overlay 0.3.0.
 - **Shots without a layout file** (the mod's "Save layout file for ModShot" switched off) now show on the YouTube tab, marked "no layout yet". They open with no layers, and **Save layout** creates the file. They also show in the PDX pickers and are no longer flagged as orphans in Screenshot Manager. If the layout file arrives just after the shot and you haven't edited it, ModShot reopens the shot with its layers.
