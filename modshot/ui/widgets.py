@@ -187,12 +187,15 @@ class ColorButton(QPushButton):
 
 
 class SliderRow(QWidget):
-    """Label on the left, value on the right, slider underneath."""
+    """Label on the left, value on the right, slider underneath. With `reset`, a button
+    next to the value sets the slider back to it."""
     valueChanged = Signal(int)
 
-    def __init__(self, text, lo, hi, value, fmt=lambda v: str(v), parent=None):
+    def __init__(self, text, lo, hi, value, fmt=lambda v: str(v), parent=None, reset: int | None = None):
         super().__init__(parent)
         self._fmt = fmt
+        self.reset = None
+        self._normal = reset
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(2)
@@ -202,6 +205,12 @@ class SliderRow(QWidget):
         top.addWidget(self.title)
         top.addStretch(1)
         top.addWidget(self.value_label)
+        if reset is not None:
+            self.reset = icon_tool("reset", f"Reset {text.lower()} to {fmt(reset)}", 16)
+            self.reset.setFixedSize(26, 26)
+            self.reset.clicked.connect(lambda: self.slider.setValue(reset))
+            self.reset.setEnabled(value != reset)
+            top.addWidget(self.reset)
         lay.addLayout(top)
         self.slider = QSlider(Qt.Horizontal)
         self.slider.setRange(lo, hi)
@@ -210,8 +219,13 @@ class SliderRow(QWidget):
         self.slider.valueChanged.connect(self._changed)
         lay.addWidget(self.slider)
 
-    def _changed(self, v):
+    def _show(self, v):
         self.value_label.setText(self._fmt(v))
+        if self.reset is not None:
+            self.reset.setEnabled(v != self._normal)
+
+    def _changed(self, v):
+        self._show(v)
         self.valueChanged.emit(v)
 
     def value(self) -> int:
@@ -221,7 +235,7 @@ class SliderRow(QWidget):
         self.slider.blockSignals(True)
         self.slider.setValue(int(v))
         self.slider.blockSignals(False)
-        self.value_label.setText(self._fmt(self.slider.value()))
+        self._show(self.slider.value())
 
     def set_format(self, fmt):
         self._fmt = fmt

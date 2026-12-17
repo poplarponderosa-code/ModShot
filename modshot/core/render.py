@@ -24,7 +24,10 @@ class Hit:
     (x0, y0, x1, y1) is the layer's box before rotation; `angle` (degrees,
     clockwise) turns it around the anchor (ax, ay). `aspect` is width / height
     of the output, needed to rotate in real pixels. `kind` is "text", "image" or
-    "caption"; `index` is the layer's index in the layout.
+    "caption"; `index` is the layer's index in the layout. `pad` is the part of the
+    box around the layer that doesn't grow with it (outline and clearance), a
+    fraction of the output height. `ink` is the box around what's really visible, when
+    that's smaller: distances to the edges are measured from it.
     """
     kind: str
     index: int
@@ -36,6 +39,8 @@ class Hit:
     ay: float = 0.5
     angle: float = 0.0
     aspect: float = 1.0
+    pad: float = 0.0
+    ink: tuple[float, float, float, float] | None = None
 
     def _rotate(self, x: float, y: float, deg: float) -> tuple[float, float]:
         a = math.radians(deg)
@@ -49,8 +54,9 @@ class Hit:
             x, y = self._rotate(x, y, -self.angle)
         return self.x0 <= x <= self.x1 and self.y0 <= y <= self.y1
 
-    def corners(self) -> list[tuple[float, float]]:
-        pts = [(self.x0, self.y0), (self.x1, self.y0), (self.x1, self.y1), (self.x0, self.y1)]
+    def corners(self, ink: bool = False) -> list[tuple[float, float]]:
+        x0, y0, x1, y1 = self.ink if ink and self.ink else (self.x0, self.y0, self.x1, self.y1)
+        pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
         return [self._rotate(x, y, self.angle) for x, y in pts] if self.angle else pts
 
 
@@ -264,6 +270,26 @@ def text_geometry(draw: ImageDraw.ImageDraw, W: int, H: int, layer: TextLayer, t
             "box": box, "size_px": size_px}
 
 
+def ink_box(g: dict) -> tuple[float, float, float, float]:
+    """The box around a text's visible pixels, outline included. Pillow's own box also has
+    the empty space fonts leave beside a letter, different on each side."""
+    def empty(text: str) -> tuple[int, int]:
+        mask = g["font"].getmask(text, "L", stroke_width=g["stroke"])
+        seen = mask.getbbox()
+        return (seen[0], mask.size[0] - seen[2]) if seen else (0, 0)
+    boxes = []
+    for row in g["rows"]:
+        text = row["text"].strip()
+        if text:
+            x0, y0, x1, y1 = row["bbox"]
+            if row["chars"] is None:
+                left, right = empty(row["text"])
+            else:                               # letters placed one by one
+                left, right = empty(text[0])[0], empty(text[-1])[1]
+            boxes.append((x0 + left, y0, x1 - right, y1))
+    return _union(boxes) or g["box"]
+
+
 def _draw_rows(draw: ImageDraw.ImageDraw, g: dict, dx: float, dy: float, fills, stroke_fill) -> None:
     """`fills`: one colour for every line, or a list with each line's colour."""
     font, stroke, anchor = g["font"], g["stroke"], g["anchor"]
@@ -430,9 +456,11 @@ def _draw_text(base: Image.Image, layer: TextLayer, g: dict, kind: str, index: i
     else:
         _paint_text(base, layer, g)
     x0, y0, x1, y1 = g["box"]
+    ix0, iy0, ix1, iy1 = ink_box(g)
     grow = 0.01 * H
     hits.append(Hit(kind, index, (x0 - grow) / W, (y0 - grow) / H, (x1 + grow) / W, (y1 + grow) / H,
-                    layer.x, layer.y, layer.rotation, W / H))
+                    layer.x, layer.y, layer.rotation, W / H, (g["stroke"] + grow) / H,
+                    (ix0 / W, iy0 / H, ix1 / W, iy1 / H)))
 
 
 def image_file(layer: ImageLayer, ctx: RenderContext) -> str:
@@ -453,7 +481,7 @@ def _draw_image(base: Image.Image, layer: ImageLayer, img: Image.Image, index: i
         pic = pic.rotate(-layer.rotation, resample=Image.BICUBIC, expand=True)
     base.paste(pic, (int(round(cx - pic.width / 2)), int(round(cy - pic.height / 2))), pic)
     hits.append(Hit("image", index, (cx - box_w / 2) / W, (cy - box_h / 2) / H, (cx + box_w / 2) / W,
-                    (cy + box_h / 2) / H, layer.x, layer.y, layer.rotation, W / H))
+                    (cy + box_h / 2) / H, layer.x, layer.y, layer.rotation, W / H, outline / H))
 
 
 def _draw_border(base: Image.Image, border: Border) -> None:

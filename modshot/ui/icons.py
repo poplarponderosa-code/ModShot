@@ -57,6 +57,17 @@ def _draw(name: str, p: QPainter) -> None:
             p.restore()
         else:
             p.drawPath(path)
+    elif name in ("rotate", "reset"):           # an open circle with an arrow: right to turn, left to reset
+        p.save()
+        if name == "reset":
+            p.translate(24, 0)
+            p.scale(-1, 1)
+        path = QPainterPath()
+        path.arcMoveTo(QRectF(5, 5, 14, 14), 20)
+        _arc(path, 12, 12, 7, 20, 310)
+        p.drawPath(path)
+        p.drawPath(_p((19.2, 4.6), (18.6, 9.6), (13.8, 8.8)))
+        p.restore()
     elif name == "grid":
         p.drawRoundedRect(QRectF(4, 4, 16, 16), 2.5, 2.5)
         for v in (9.33, 14.67):
@@ -106,7 +117,8 @@ def _draw(name: str, p: QPainter) -> None:
 
 
 NAMES = ("chevron-down", "chevron-up", "chevron-left", "chevron-right", "undo", "redo", "grid", "settings",
-         "sun", "moon", "plus", "close", "no-colour", "more", "check", "folder")
+         "sun", "moon", "plus", "close", "no-colour", "more", "check", "folder",
+         "rotate", "reset")
 
 
 def pixmap(name: str, size: int = 18, colour: QColor | str | None = None, dpr: float = 2.0) -> QPixmap:

@@ -457,7 +457,8 @@ class TextSection(Section):
         row = QHBoxLayout()
         self.colour = ColorButton("#FFFFFF", "Text colour")
         self.colour.colorChanged.connect(lambda c: self._set("color", c))
-        row.addWidget(QLabel("Colour"))
+        self.colour_label = QLabel("Colour")
+        row.addWidget(self.colour_label)
         row.addWidget(self.colour)
         row.addStretch(1)
         self.align = Segmented([("left", "Left"), ("center", "Centre"), ("right", "Right")], "center")
@@ -469,16 +470,24 @@ class TextSection(Section):
         self.lines_switch.switch.toggled.connect(self._per_line_colours)
         self.add(self.lines_switch)
         self.line_row = QWidget()
-        lr = QHBoxLayout(self.line_row)
+        lr = QVBoxLayout(self.line_row)          # one row per line: its colour, number and words
         lr.setContentsMargins(0, 0, 0, 0)
-        self.line_cols = []
+        lr.setSpacing(4)
+        self.line_cols, self.line_names, self.line_boxes = [], [], []
         for n in range(MAX_LINE_COLOURS):
+            box = QWidget()
+            bl = QHBoxLayout(box)
+            bl.setContentsMargins(0, 0, 0, 0)
             b = ColorButton("#FFFFFF", f"Colour of line {n + 1}")
-            b.setToolTip(f"Line {n + 1}")
             b.colorChanged.connect(lambda c, n=n: self._line_colour(n, c))
-            lr.addWidget(b)
+            name = QLabel()
+            name.setTextFormat(Qt.PlainText)
+            bl.addWidget(b)
+            bl.addWidget(name, 1)
+            lr.addWidget(box)
             self.line_cols.append(b)
-        lr.addStretch(1)
+            self.line_names.append(name)
+            self.line_boxes.append(box)
         self.add(self.line_row)
         self.size = SliderRow("Size", 20, 400, 120, _tenths)
         self.size.valueChanged.connect(lambda v: self._set("size", v / 1000))
@@ -487,10 +496,10 @@ class TextSection(Section):
         self.caps.setToolTip("Shows the text in capitals without retyping it")
         self.caps.switch.toggled.connect(lambda on: self._set("all_caps", on))
         self.add(self.caps)
-        self.spacing = SliderRow("Letter spacing", 0, 60, 0, lambda v: "normal" if v == 0 else f"{v}%")
+        self.spacing = SliderRow("Letter spacing", 0, 60, 0, lambda v: "normal" if v == 0 else f"{v}%", reset=0)
         self.spacing.valueChanged.connect(lambda v: self._set("letter_spacing", v / 100))
         self.add(self.spacing)
-        self.lines = SliderRow("Line spacing", 70, 200, 100, _pct)
+        self.lines = SliderRow("Line spacing", 70, 200, 100, _pct, reset=100)
         self.lines.valueChanged.connect(lambda v: self._set("line_spacing", v / 100))
         self.add(self.lines)
         self.rotation = RotationRow()
@@ -628,21 +637,31 @@ class TextSection(Section):
         if self._loading or t is None:
             return
         setattr(t, key, value)
+        if key == "color" and "\n" not in t.shown_text(self.ed.mod.name):
+            t.line_colors = []                  # down to one line: the main colour is the only one
         if key in ("text", "color"):
             self._load_lines(t)
         self._edited()
 
     def _load_lines(self, t):
-        n = t.shown_text(self.ed.mod.name).count("\n") + 1
+        lines = t.shown_text(self.ed.mod.name).split("\n")
+        n = len(lines)
         on = any(t.line_colors)
         self.lines_switch.setVisible(n > 1)
         self.line_row.setVisible(n > 1 and on)
         self.lines_switch.switch.blockSignals(True)
         self.lines_switch.switch.setChecked(on)
         self.lines_switch.switch.blockSignals(False)
+        own = on and 1 < n <= MAX_LINE_COLOURS      # every line has its own button below
+        self.colour.setVisible(not own)
+        self.colour_label.setVisible(not own)
+        self.colour.set_color(t.line_color(0) if n == 1 else t.color)
         for i, b in enumerate(self.line_cols):
-            b.setVisible(i < n)
+            self.line_boxes[i].setVisible(i < n)
             b.set_color(t.line_color(i))
+            words = lines[i].strip() if i < n else ""
+            shown = words if len(words) <= 26 else words[:25] + "…"
+            self.line_names[i].setText(f"Line {i + 1}: {shown or '(empty)'}")
 
     def _per_line_colours(self, on):
         t = self.layer()

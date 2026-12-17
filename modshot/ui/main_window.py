@@ -298,7 +298,9 @@ class MainWindow(QMainWindow):
             self.theme_switch.blockSignals(False)
 
     def open_settings(self):
-        SettingsDialog(self.ctx, self).exec()
+        dlg = SettingsDialog(self.ctx, self)
+        dlg.backup.finished.connect(lambda text: dlg.isVisible() or self._say(text))     # it carried on after closing
+        dlg.exec()
 
     # -- updates --------------------------------------------------------------
     def _check_updates(self):

@@ -4,27 +4,39 @@ Drag text or an image to move it: while dragging, the distances in pixels (at
 export size) to the nearest edges are shown, and the layer snaps to the centre,
 the guides, the margin lines (when margins are on) and to equal distances, e.g.
 a logo as far from the top as from the left. Hold Alt to drag without snapping.
+The selected layer has handles: drag a corner to resize it from the opposite
+corner (Shift = from its middle), or the round handle to turn it in 5° steps
+(Shift = any angle). Double-click text to edit it.
+With margins on, dragging also snaps to a margin that's the same number of
+pixels on every side: on a 16:9 image the green lines aren't.
 Drag anywhere else to move the picture inside the crop; scroll to zoom. Guides
 are drawn like Photo Mode Overlay's and never exported.
 """
 from __future__ import annotations
+
+import math
+from dataclasses import replace
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from ..core import guides as guide_rules
+from ..core.model import snap_angle
 from ..core.render import Hit
+from . import icons
 
 SNAP_PX = 7           # snap distance, in screen pixels
 SPOT_PX = 15          # size of the spotlight's handle
+GRAB_PX = 10          # how close to a handle counts as on it
+TURN_GAP = 30         # how far the round handle is from the layer
 SNAP_COLOUR = QColor("#ff5ad1")
 MEASURE_COLOUR = QColor("#33b6ff")
 
 
 def box_of(hit: Hit) -> tuple[float, float, float, float]:
-    """The layer's bounding box (rotation included), fractions of the image."""
-    pts = hit.corners()
+    """The box around what's visible of the layer (rotation included), fractions of the image."""
+    pts = hit.corners(ink=True)
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
     return min(xs), min(ys), max(xs), max(ys)
 
@@ -58,6 +70,9 @@ class Canvas(QWidget):
     layerMoved = Signal(str, int, float, float)   # kind, index, x, y (0..1 of the crop)
     panned = Signal(float, float)                 # dx, dy as a fraction of the crop size
     zoomed = Signal(float, float, float)          # factor, about x, about y
+    layerScaled = Signal(str, int, float, float, float)     # kind, index, times its size, around x, y
+    layerTurned = Signal(str, int, float, float, float)     # kind, index, angle, new anchor x, y
+    editRequested = Signal(str, int)              # text was double-clicked: kind, index
     layerGrabbed = Signal()                       # the mouse went down on a layer that can be moved
     dragFinished = Signal()
     renderSizeChanged = Signal(int, int)
@@ -96,6 +111,7 @@ class Canvas(QWidget):
         self._area: list | None = None                       # outline of the slot being edited
         self._notes: list[tuple[float, float, float, str]] = []      # x, y, width, text in empty slots
         self._line = 0.0
+        self._pointer = QPointF()
 
     # -- state ------------------------------------------------------------
     def set_accent(self, color: str):
@@ -111,6 +127,8 @@ class Canvas(QWidget):
     def set_image(self, img: QImage | None, hits: list[Hit] | None = None):
         self._img = img
         self._hits = hits or []
+        if self._hover:                         # it may have moved
+            self._hover = self.hit_for((self._hover.kind, self._hover.index))
         if self._selected and not any((h.kind, h.index) == self._selected for h in self._hits):
             self.select(None)
         self.update()
@@ -202,6 +220,123 @@ class Canvas(QWidget):
                 return h
         return None
 
+    # -- handles ----------------------------------------------------------
+    def _corners(self, hit: Hit) -> list[QPointF]:
+        """Top left, top right, bottom right, bottom left (before rotation), on screen."""
+        return [self._at(x, y) for x, y in hit.corners()]
+
+    def handles(self) -> dict[str, QPointF]:
+        """The selected layer's handles: corners "0".."3" and "turn"."""
+        hit = self.hit_for(self._selected)
+        if hit is None or hit.kind in self.locked_kinds:
+            return {}
+        c = self._corners(hit)
+        out = {str(i): p for i, p in enumerate(c)}
+        out["turn"] = self._turn_spots(hit)[self._turn_side(hit)]
+        return out
+
+    def _turn_spots(self, hit: Hit) -> list[QPointF]:
+        """Where the round handle can be: above the layer, below it, or inside its top edge."""
+        c, a = self._corners(hit), math.radians(hit.angle)
+        up = QPointF(math.sin(a), -math.cos(a)) * TURN_GAP
+        top, bottom = (c[0] + c[1]) / 2, (c[2] + c[3]) / 2
+        return [top + up, bottom - up, top - up]
+
+    def _turn_side(self, hit: Hit) -> int:
+        if self._drag and self._drag[0] == "turn":
+            return self._drag[-1]                           # it stays on the side it was grabbed
+        room = QRectF(self.rect()).adjusted(12, 12, -12, -12)
+        return next((i for i, s in enumerate(self._turn_spots(hit)) if room.contains(s)), 2)
+
+    def _handle_at(self, pos: QPointF) -> str | None:
+        for name, p in reversed(self.handles().items()):
+            d = pos - p
+            if math.hypot(d.x(), d.y()) <= GRAB_PX + (2 if name == "turn" else 0):
+                return name
+        return None
+
+    def _handle_cursor(self, name: str):
+        if name == "turn":
+            return Qt.PointingHandCursor
+        c = self._corners(self.hit_for(self._selected))
+        d = c[int(name)] - c[(int(name) + 2) % 4]
+        deg = math.degrees(math.atan2(d.y(), d.x())) % 180      # 0 = sideways, 90 = up and down
+        return (Qt.SizeHorCursor, Qt.SizeFDiagCursor, Qt.SizeVerCursor, Qt.SizeBDiagCursor)[int((deg + 22.5) // 45) % 4]
+
+    def _grab_handle(self, name: str, pos: QPointF):
+        hit = self.hit_for(self._selected)
+        if name == "turn":
+            c = self._corners(hit)
+            mid = (c[0] + c[2]) / 2
+            self._drag = ("turn", hit, mid, math.degrees(math.atan2(pos.y() - mid.y(), pos.x() - mid.x())),
+                          self._turn_side(hit))
+            self.setCursor(Qt.ClosedHandCursor)
+            return
+        # The outline around a layer keeps its thickness, so measure inside it.
+        dx, dy = hit.pad / hit.aspect, hit.pad
+        if hit.x1 - hit.x0 > 2.2 * dx and hit.y1 - hit.y0 > 2.2 * dy:
+            hit = replace(hit, x0=hit.x0 + dx, y0=hit.y0 + dy, x1=hit.x1 - dx, y1=hit.y1 - dy)
+        c = self._corners(hit)
+        corner, fixed = c[int(name)], c[(int(name) + 2) % 4]
+        self._drag = ("scale", hit, corner, fixed, corner - pos)
+
+    def _drag_handle(self, pos: QPointF, shift: bool):
+        hit = self._drag[1]
+        if self._drag[0] == "scale":
+            _, _, corner, fixed, offset = self._drag
+            about = (corner + fixed) / 2 if shift else fixed
+            full, now = corner - about, pos + offset - about
+            times = (now.x() * full.x() + now.y() * full.y()) / max(1e-6, full.x() ** 2 + full.y() ** 2)
+            self.layerScaled.emit(hit.kind, hit.index, max(0.01, times), *self._to_rel(about))
+        else:
+            _, _, mid, start, _ = self._drag
+            angle = snap_angle(hit.angle + math.degrees(math.atan2(pos.y() - mid.y(), pos.x() - mid.x())) - start,
+                               free=shift)
+            t, d = math.radians(angle - hit.angle), self._at(hit.ax, hit.ay) - mid      # it turns around its middle
+            anchor = mid + QPointF(d.x() * math.cos(t) - d.y() * math.sin(t), d.x() * math.sin(t) + d.y() * math.cos(t))
+            self.layerTurned.emit(hit.kind, hit.index, angle, *self._to_rel(anchor))
+
+    def _paint_handles(self, p: QPainter):
+        handles = self.handles()
+        if not handles:
+            return
+        turn = handles.pop("turn")
+        c = [handles[str(i)] for i in range(4)]
+        ends = [(c[0] + c[1]) / 2, (c[2] + c[3]) / 2]
+        near = min(ends, key=lambda e: (e - turn).manhattanLength())
+        p.setPen(QPen(self._accent, 1.5))
+        p.drawLine(near, turn)
+        p.setPen(QPen(self._accent, 2))
+        p.setBrush(QColor("#ffffff"))
+        for q in c:
+            p.drawRoundedRect(QRectF(q.x() - 5, q.y() - 5, 10, 10), 2, 2)
+        p.drawEllipse(turn, 11, 11)
+        p.drawPixmap(QPointF(turn.x() - 8, turn.y() - 8), icons.pixmap("rotate", 16, "#22262c"))
+
+    def _paint_badge(self, p: QPainter, hit: Hit):
+        """Next to the mouse while a handle is dragged: the size or the angle."""
+        W, H = self._out_size
+        if self._drag[0] == "turn":
+            text = f"{hit.angle:.0f}°"
+        else:
+            text = f"{(hit.x1 - hit.x0) * W:.0f} × {(hit.y1 - hit.y0) * H:.0f} px"
+        font = QFont(p.font())
+        font.setPointSizeF(8.5)
+        font.setBold(True)
+        fm = QFontMetricsF(font)
+        box = QRectF(0, 0, fm.horizontalAdvance(text) + 12, fm.height() + 6)
+        box.moveTopLeft(self._pointer + QPointF(16, 16))
+        if box.right() > self.width():
+            box.moveRight(self._pointer.x() - 12)
+        if box.bottom() > self.height():
+            box.moveBottom(self._pointer.y() - 12)
+        p.setFont(font)
+        p.setPen(Qt.NoPen)
+        p.setBrush(MEASURE_COLOUR)
+        p.drawRoundedRect(box, 4, 4)
+        p.setPen(QColor("#ffffff"))
+        p.drawText(box, Qt.AlignCenter, text)
+
     # -- painting ---------------------------------------------------------
     def paintEvent(self, _):
         p = QPainter(self)
@@ -234,21 +369,21 @@ class Canvas(QWidget):
         p.restore()
         self._paint_spot(p)
 
-        target = None
-        if self._drag and self._drag[0] == "layer":
-            target = next((h for h in self._hits if (h.kind, h.index) == (self._drag[1], self._drag[2])), None)
-        elif self._hover:
-            target = self._hover
-        if target is None and self._selected:
-            target = next((h for h in self._hits if (h.kind, h.index) == self._selected), None)
-        if target:
-            solid = self._selected == (target.kind, target.index)
-            p.setPen(QPen(self._accent, 1.5, Qt.SolidLine if solid else Qt.DashLine))
-            p.setBrush(Qt.NoBrush)
-            p.drawPolygon(QPolygonF([QPointF(r.x() + x * r.width(), r.y() + y * r.height())
-                                     for x, y in target.corners()]))
-        if self._drag and self._drag[0] == "layer" and target is not None:
-            self._paint_distances(p, r, target)
+        dragging = self._drag[0] if self._drag else ""
+        target = self.hit_for(self._selected)
+        hover = self._hover if not dragging and self._hover is not target else None
+        for hit, style in ((hover, Qt.DashLine), (target, Qt.SolidLine)):
+            if hit is not None:
+                p.setPen(QPen(self._accent, 1.5, style))
+                p.setBrush(Qt.NoBrush)
+                p.drawPolygon(QPolygonF(self._corners(hit)))
+        if target is not None:
+            if dragging == "layer":
+                self._paint_distances(p, r, target)
+            else:
+                self._paint_handles(p)
+                if dragging in ("scale", "turn"):
+                    self._paint_badge(p, target)
         sx, sy = self._snapped
         if sx is not None or sy is not None:
             p.setPen(QPen(SNAP_COLOUR, 1.5, Qt.DashLine))
@@ -360,6 +495,10 @@ class Canvas(QWidget):
             p.setPen(QPen(QColor(*guide_rules.MARGIN_RGBA), guide_rules.LINE_PX))
             p.drawRect(QRectF(r.left() + m0 * r.width() + half, r.top() + n0 * r.height() + half,
                               (m1 - m0) * r.width() - 2 * half, (n1 - n0) * r.height() - 2 * half))
+            ex, ey = guide_rules.even_margin(g.get("margin_pct", 5), *self._out_size)
+            if self._drag and self._drag[0] == "layer" and (ex < m0 or ey < n0):     # only while placing a layer
+                p.setPen(QPen(QColor(*guide_rules.MARGIN_RGBA), 1.5, Qt.DashLine))
+                p.drawRect(QRectF(self._at(ex, ey), self._at(1 - ex, 1 - ey)))
 
     # -- keyboard ---------------------------------------------------------
     def keyPressEvent(self, e):
@@ -390,6 +529,12 @@ class Canvas(QWidget):
             return
         x, y = self._to_rel(e.position())
         self.setFocus()
+        self._pointer = e.position()
+        handle = self._handle_at(e.position())
+        if handle is not None:
+            self._grab_handle(handle, e.position())
+            self.update()
+            return
         if self._on_spot(e.position()):
             self._drag = ("spot",)
             self.setCursor(Qt.ClosedHandCursor)
@@ -408,6 +553,16 @@ class Canvas(QWidget):
             self.setCursor(Qt.SizeAllCursor)
             self.pictureGrabbed.emit(x, y)
 
+    def mouseDoubleClickEvent(self, e):
+        """On text: edit it. Anywhere else it's two clicks."""
+        if e.button() == Qt.LeftButton and self._img is not None and self._handle_at(e.position()) is None:
+            hit = self._hit_at(*self._to_rel(e.position()))
+            if hit is not None and hit.kind in ("text", "caption"):
+                self.select((hit.kind, hit.index))
+                self.editRequested.emit(hit.kind, hit.index)
+                return
+        self.mousePressEvent(e)
+
     def snap_position(self, cx: float, cy: float, box) -> tuple[float, float]:
         """Snap a dragged layer's anchor (cx, cy). Sets what to draw: snap lines and
         whether it snapped to equal distances."""
@@ -421,8 +576,9 @@ class Canvas(QWidget):
         edge_x, edge_y = list(lines_x), list(lines_y)
         if g.get("margins"):
             m0, _, m1, _ = guide_rules.margin_rect(g.get("margin_pct", 5))
-            edge_x += [m0, m1]
-            edge_y += [m0, m1]
+            ex, ey = guide_rules.even_margin(g.get("margin_pct", 5), *self._out_size)
+            edge_x += [m0, m1, ex, 1 - ex]
+            edge_y += [m0, m1, ey, 1 - ey]
         nx, sx = snap_axis(cx, bl, br, [0.5] + lines_x, edge_x, tol_x)
         ny, sy = snap_axis(cy, bt, bb, [0.5] + lines_y, edge_y, tol_y)
         self._equal = False
@@ -437,27 +593,37 @@ class Canvas(QWidget):
                 nx, self._equal = ex, True
             elif ey is not None:
                 ny, self._equal = ey, True
+        else:
+            self._equal = abs(min(nx + bl, 1 - nx - br) * W - min(ny + bt, 1 - ny - bb) * H) < 0.5
         self._snapped = (sx, sy)
         return nx, ny
 
     def mouseMoveEvent(self, e):
         x, y = self._to_rel(e.position())
+        self._pointer = e.position()
         if not self._drag:
+            handle = self._handle_at(e.position())
+            if handle is not None:
+                self._hover = None
+                self.setCursor(self._handle_cursor(handle))
+                self.update()
+                return
             if self._on_spot(e.position()):
                 self._hover = None
                 self.setCursor(Qt.OpenHandCursor)
                 self.update()
                 return
             hit = self._hit_at(x, y) if self._img is not None else None
-            if hit is None and self._hover is None:
-                self.setCursor(Qt.ArrowCursor)
+            movable = hit is not None and hit.kind not in self.locked_kinds
+            self.setCursor(Qt.OpenHandCursor if movable else Qt.ArrowCursor)
             if hit is not self._hover:
                 self._hover = hit
-                movable = hit is not None and hit.kind not in self.locked_kinds
-                self.setCursor(Qt.OpenHandCursor if movable else Qt.ArrowCursor)
                 self.update()
             return
-        if self._drag[0] == "spot":
+        if self._drag[0] in ("scale", "turn"):
+            self._drag_handle(e.position(), bool(e.modifiers() & Qt.ShiftModifier))
+            self.update()
+        elif self._drag[0] == "spot":
             self.spotMoved.emit(min(max(x, 0.0), 1.0), min(max(y, 0.0), 1.0))
         elif self._drag[0] == "layer":
             _, kind, index, gx, gy, box = self._drag

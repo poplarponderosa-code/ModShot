@@ -42,6 +42,14 @@ def margin_rect(margin_pct: float) -> tuple[float, float, float, float]:
     return m, m, 1 - m, 1 - m
 
 
+def even_margin(margin_pct: float, width: int, height: int) -> tuple[float, float]:
+    """The margin as the same number of pixels on every side: the smaller of the two green
+    margins, as fractions of the width and the height. Only for placing things: the green
+    lines themselves follow the shared format (a percentage of each side)."""
+    px = margin_rect(margin_pct)[0] * min(width, height)
+    return px / width, px / height
+
+
 def snap_targets(kind, margins: bool, margin_pct: float) -> tuple[list[float], list[float]]:
     """x and y values a dragged layer snaps to: the centre, guide lines and margins."""
     xs, ys = [0.5], [0.5]

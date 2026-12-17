@@ -45,7 +45,12 @@ def _entries(data_dir: str | Path) -> list[tuple[str, Path]]:
     return out + [(f"{IMAGES}/{p.name}", p) for p in list_shared_logos(data_dir)]
 
 
-def make(folder: str | Path, data_dir: str | Path, settings: Settings) -> tuple[Path, int, int]:
+def _quiet(text: str, done: int, total: int) -> None:
+    pass
+
+
+def make(folder: str | Path, data_dir: str | Path, settings: Settings,
+         progress: Callable[[str, int, int], None] = _quiet) -> tuple[Path, int, int]:
     """Write ModShot_Backup_<date>.zip (nothing is replaced). Returns it, and how many
     presets and images are in it."""
     folder = Path(folder)
@@ -54,8 +59,10 @@ def make(folder: str | Path, data_dir: str | Path, settings: Settings) -> tuple[
     entries = _entries(data_dir) if data_dir else []
     tmp = target.with_name(target.name + ".tmp")
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-        for name, path in entries:
-            z.write(path, name)
+        for n, (name, path) in enumerate(entries):
+            progress("Backing up…", n, len(entries))
+            # Images are compressed already; doing it again is slow and saves nothing.
+            z.write(path, name, zipfile.ZIP_STORED if name.startswith(IMAGES) else None)
         z.writestr(SETTINGS_ENTRY, json.dumps(own, indent=2, ensure_ascii=False))
     os.replace(tmp, target)
     presets = sum(name.startswith(PRESETS) for name, _ in entries)
@@ -125,14 +132,17 @@ def read(backup: str | Path, data_dir: str | Path) -> Plan:
     return plan
 
 
-def restore(plan: Plan, data_dir: str | Path, recycle_fn: Callable[[list], None] | None = None) -> None:
+def restore(plan: Plan, data_dir: str | Path, recycle_fn: Callable[[list], None] | None = None,
+            progress: Callable[[str, int, int], None] = _quiet) -> None:
     """Write the presets and images. Files that differ go to the Recycle Bin first, and
     files that aren't in the backup stay as they are."""
     ensure_data_dirs(data_dir)
     old = [p for p in plan.replaced if p.exists()]
     if old:
+        progress("Moving the current versions to the Recycle Bin…", 0, 0)
         (recycle_fn or recycle.send_to_recycle_bin)(old)
-    for path, data in plan.data.items():
+    for n, (path, data) in enumerate(plan.data.items()):
+        progress("Restoring…", n, len(plan.data))
         write_file(path, data)
 
 

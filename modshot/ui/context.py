@@ -12,6 +12,20 @@ from ..core.render import RenderContext, clear_logo_cache
 from ..core.settings import Settings
 
 
+def load_images(data_dir: str, progress=None) -> dict:
+    """Every image in the shared Images folder that follows the image rules, by file name.
+    Slow with many big images, and safe to run off the UI thread."""
+    found = {}
+    paths = locations.list_shared_logos(data_dir)
+    for n, p in enumerate(paths):
+        if progress is not None:
+            progress("Loading your images…", n, len(paths))
+        img = image_rules.load_image(p)
+        if img is not None:
+            found[p.name] = img
+    return found
+
+
 class AppContext(QObject):
     brandChanged = Signal()       # brand kit edited (logo, body font, caption style, colours)
     imagesChanged = Signal()      # shared Images folder reloaded
@@ -40,12 +54,9 @@ class AppContext(QObject):
 
     # -- shared images ------------------------------------------------------
     def reload_images(self) -> None:
-        """Every image in the shared Images folder that follows the image rules."""
-        found = {}
-        for p in locations.list_shared_logos(self.data_dir):
-            img = image_rules.load_image(p)
-            if img is not None:
-                found[p.name] = img
+        self.use_images(load_images(self.data_dir))
+
+    def use_images(self, found: dict) -> None:
         self.images = found
         clear_logo_cache()
         self.imagesChanged.emit()

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QColor, QGuiApplication, QPalette
 
 DARK = {
     "bg": "#121417", "bar": "#181b1f", "panel": "#1b1e23", "card": "#22262c",
@@ -55,8 +55,21 @@ def apply(mode: str) -> dict:
     icons.retheme(c["text"], c["muted"])
     app = QApplication.instance()
     if app is not None:
+        app.setPalette(palette(c))
         app.setStyleSheet(stylesheet(c, arrows))
     return c
+
+
+def palette(c: dict) -> QPalette:
+    """For what the stylesheet doesn't cover (text boxes, tabs): without it they follow
+    Windows' light or dark setting even when ModShot's is the other one."""
+    p = QPalette(QColor(c["panel"]), QColor(c["bg"]))
+    for role, key in ((QPalette.Base, "input"), (QPalette.AlternateBase, "card"), (QPalette.Text, "text"),
+                      (QPalette.WindowText, "text"), (QPalette.ButtonText, "text"), (QPalette.ToolTipBase, "panel"),
+                      (QPalette.ToolTipText, "text"), (QPalette.PlaceholderText, "muted"),
+                      (QPalette.Highlight, "accent"), (QPalette.HighlightedText, "accent_text")):
+        p.setColor(role, QColor(c[key]))
+    return p
 
 
 def stylesheet(c: dict, arrows: dict | None = None) -> str:
@@ -157,6 +170,8 @@ QScrollBar::handle:vertical {{ background: {c['border']}; border-radius: 5px; mi
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
 QSplitter::handle {{ background: {c['border']}; }}
 QSplitter::handle:hover {{ background: {c['accent']}; }}
+QProgressBar {{ background: {c['border']}; border: none; border-radius: 4px; }}
+QProgressBar::chunk {{ background: {c['accent']}; border-radius: 4px; }}
 QCheckBox::indicator {{ width: 16px; height: 16px; }}
 QToolTip {{ background: {c['panel']}; color: {c['text']}; border: 1px solid {c['border']}; }}
 QMenu {{ background: {c['panel']}; border: 1px solid {c['border']}; }}

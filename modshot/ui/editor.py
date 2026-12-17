@@ -8,7 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PIL import Image
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea,
                                QVBoxLayout, QWidget)
@@ -22,6 +22,7 @@ from ..core.model import (MAX_PREVIEWS, PREVIEW, PREVIEW_ASPECT, THUMB, THUMB_AS
 from ..core.render import make_proxy, render, spot_in_crop
 from . import icons
 from .canvas import Canvas, box_of
+from .canvas_text import CanvasTextBox
 from .context import AppContext
 from .filmstrip import Filmstrip, preview_menu, with_badge
 from .panels import (GuidesBar, ImageSection, LayersSection, PictureSection, PreviewSection, StyleSection,
@@ -36,6 +37,8 @@ NO_ACCENT_TIP = ("Remove the accent colour. Banner and label boxes and the frame
 from .workers import load_source, run_job
 
 TILE = 150          # filmstrip tile width in px
+TEXT_SIZES = (0.02, 0.4)            # how small and big a layer can be made, as with the Size sliders
+IMAGE_WIDTHS = (0.03, 0.8)
 
 
 class ModEditor(QWidget):
@@ -83,6 +86,11 @@ class ModEditor(QWidget):
         self.move_tip = Tip(ctx, MOVE_LAYER, "Drag to move. Hold Alt while dragging to move freely without "
                                              "snapping.", self.canvas)
         self.canvas.layerGrabbed.connect(self.move_tip.show_once)
+        self.text_box = CanvasTextBox(self.canvas)
+        self.text_box.typed.connect(self._text_typed)
+        self.text_box.closed.connect(self._text_closed)
+        self._typing = None                 # (layer, index) being edited on the canvas
+        self._scaling = None                # (size, x, y) of the layer when its corner was grabbed
         stage.addWidget(self.canvas, 1)
         middle.addLayout(stage, 1)
         middle.addWidget(self._build_side())
@@ -94,6 +102,9 @@ class ModEditor(QWidget):
 
         c = self.canvas
         c.layerMoved.connect(self._layer_moved)
+        c.layerScaled.connect(self._layer_scaled)
+        c.layerTurned.connect(self._layer_turned)
+        c.editRequested.connect(self._edit_text)
         c.panned.connect(self._panned)
         c.zoomed.connect(self._zoomed)
         c.dragFinished.connect(self._drag_finished)
@@ -257,6 +268,7 @@ class ModEditor(QWidget):
 
     def flush(self):
         """Save now if anything is waiting."""
+        self.text_box.finish()
         if self.history_timer.isActive():
             self.history_timer.stop()
             self._record()
@@ -310,6 +322,7 @@ class ModEditor(QWidget):
         if sel[0] == "preview" and not any(p.id == sel[1] for p in self.mod.previews):
             sel = ("thumb", "")
         if sel != self.current:
+            self.text_box.finish()
             self.current = sel
             self.canvas.select(None)
         self.strip.set_selected(sel)
@@ -467,12 +480,14 @@ class ModEditor(QWidget):
         self.status.setText("Saving…")
 
     def undo(self):
+        self.text_box.finish()
         if self.history_timer.isActive():
             self.history_timer.stop()
             self._record()
         self._restore(self.history.undo())
 
     def redo(self):
+        self.text_box.finish()
         self._restore(self.history.redo())
 
     # ------------------------------------------------------------------ top bar
@@ -562,12 +577,39 @@ class ModEditor(QWidget):
         self._render_size = (w, h)
         self.render_timer.start()
 
-    def _layer_moved(self, kind, index, x, y):
+    def _layer_at(self, kind, index):
         lay = self.current_layout()
         if lay is None or kind not in ("text", "image") or not (0 <= index < len(lay.layers)):
+            return None
+        return lay.layers[index]
+
+    def _layer_moved(self, kind, index, x, y):
+        layer = self._layer_at(kind, index)
+        if layer is not None:
+            layer.x, layer.y = x, y
+            self._layer_dragged()
+
+    def _layer_turned(self, kind, index, angle, x, y):
+        layer = self._layer_at(kind, index)
+        if layer is not None:
+            layer.rotation, layer.x, layer.y = angle, x, y
+            self._layer_dragged()
+
+    def _layer_scaled(self, kind, index, times, fx, fy):
+        """A corner was dragged: `times` the size it had when grabbed, with (fx, fy) staying put."""
+        layer = self._layer_at(kind, index)
+        if layer is None:
             return
-        layer = lay.layers[index]
-        layer.x, layer.y = x, y
+        key, (lo, hi) = ("size", TEXT_SIZES) if kind == "text" else ("width", IMAGE_WIDTHS)
+        if self._scaling is None:
+            self._scaling = getattr(layer, key), layer.x, layer.y
+        size, x, y = self._scaling
+        times = min(max(size * times, min(lo, size)), max(hi, size)) / size
+        setattr(layer, key, size * times)
+        layer.x, layer.y = fx + (x - fx) * times, fy + (y - fy) * times
+        self._layer_dragged()
+
+    def _layer_dragged(self):
         self._dragging = True
         self._design_changed()
         self.render_now()
@@ -608,8 +650,57 @@ class ModEditor(QWidget):
             return None
         return spot_in_crop(pic.spot(), fit_crop(pic.crop, *size, self.picture_aspect()))
 
+    # -- typing on the canvas
+    def _edit_text(self, kind, index):
+        """Text was double-clicked. Text that follows the name edits the name."""
+        if kind == "caption":
+            box = self.sec_preview.caption
+            self.side.ensureWidgetVisible(box)
+            box.setFocus()
+            box.selectAll()
+            return
+        layer = self._layer_at(kind, index)
+        if layer is None:
+            return
+        self._typing = layer, index
+        if layer.follow_name:
+            text, hint = self.mod.name, f"The {self.NAME_OF}'s name: it changes everywhere. Enter to finish."
+        else:
+            text, hint = layer.text, "Enter for a new line. Click outside or press Esc to finish."
+        self.text_box.open(text, self._typing_rect(), layer.follow_name, hint)
+
+    def _typing_rect(self) -> QRectF:
+        """Where the text being edited is on the canvas."""
+        hit = self.canvas.hit_for(("text", self._typing[1]))
+        x0, y0, x1, y1 = box_of(hit) if hit is not None else (0.5, 0.5, 0.5, 0.5)
+        return QRectF(self.canvas._at(x0, y0), self.canvas._at(x1, y1))
+
+    def _text_typed(self, text):
+        if self._typing is None or self._typing[0].follow_name:
+            return                              # a name is used once it's finished
+        layer, index = self._typing
+        layer.text = text
+        self.layout_edited()
+        self.render_now()
+        if text.strip():
+            self.canvas.select(("text", index))     # emptying it hid the layer
+            self.sec_text.load()
+            if self._typing_rect().intersects(QRectF(self.text_box.geometry())):
+                self.text_box.place(self._typing_rect())
+
+    def _text_closed(self, text):
+        if self._typing is None:
+            return
+        layer = self._typing[0]
+        self._typing = None
+        if layer.follow_name:
+            self.name.setText(" ".join(text.split()))
+            self._renamed()
+        self.load_panels()
+
     def _drag_finished(self):
         self._dragging = False
+        self._scaling = None
         self.load_panels()
         self._changed()
 
