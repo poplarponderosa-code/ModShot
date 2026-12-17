@@ -20,11 +20,12 @@ from ..core.model import PREVIEW, THUMB
 from .context import AppContext
 from .dialogs import open_folder
 from .shot_browser import Entry, ShotBrowser, view_buttons
-from .widgets import Segmented, SwitchRow, hline, label
+from .widgets import ChoiceButton, Segmented, SwitchRow, hline, label
 from .workers import run_job
 
 KINDS = [("", "All"), (THUMB, "Thumb"), (PREVIEW, "Preview"), (library.YOUTUBE, "YouTube"),
-         (library.OTHER, "Not a shot"), (library.EXPORT, "Exports")]
+         (library.OTHER, "Other"), (library.IMPORTS, "Imports"), (library.EXPORT, "Exports"),
+         (library.USED, "Used")]
 
 
 def _scan(folder: str, backup_dir: str):
@@ -74,6 +75,7 @@ class LibraryScreen(QWidget):
         self.shots: dict[str, library.Shot] = {}
         self.in_mods: dict[str, list[str]] = {}
         self.used = library.UsedShots()
+        self.imported = library.ImportedImages()
         self._state = "reading"             # then "ok" or "missing"
         self._scan_no = 0
         self._select_next: list[str] = []
@@ -91,8 +93,11 @@ class LibraryScreen(QWidget):
         self.kind.set_tooltips({
             THUMB: "Shots taken for a PDX Mods thumbnail", PREVIEW: "Shots taken for PDX Mods images",
             library.YOUTUBE: "Shots taken for YouTube thumbnails",
-            library.OTHER: "Ordinary screenshots and imported images, and files left behind by deleted shots",
-            library.EXPORT: "Finished thumbnails and images made by ModShot"})
+            library.OTHER: "Screenshots that weren't taken with Photo Mode Overlay (and files left behind by "
+                           "deleted shots)",
+            library.IMPORTS: "Images you brought in with Import",
+            library.EXPORT: "Finished thumbnails and images made by ModShot",
+            library.USED: "Shots already exported in a mod, or marked as used"})
         self.kind.changed.connect(lambda _: self.apply_filters())
         row.addWidget(self.kind)
         row.addStretch(1)
@@ -102,9 +107,7 @@ class LibraryScreen(QWidget):
         main.addLayout(row)
         row = QHBoxLayout()
         row.setSpacing(8)
-        self.only_used = self._chip("Used", "Only shots already exported in a mod")
         self.only_old = self._chip("Older than 30 days", "Only files made more than 30 days ago")
-        row.addWidget(self.only_used)
         row.addWidget(self.only_old)
         row.addSpacing(8)
         self.exports = SwitchRow("Hide exports", ctx.settings.hide_exports)
@@ -138,9 +141,8 @@ class LibraryScreen(QWidget):
         self.apply_filters()
 
     def _chip(self, text, tip) -> QPushButton:
-        b = QPushButton(text)
+        b = ChoiceButton(text)
         b.setObjectName("Chip")
-        b.setCheckable(True)
         b.setToolTip(tip)
         b.toggled.connect(lambda _: self.apply_filters())
         return b
@@ -163,9 +165,9 @@ class LibraryScreen(QWidget):
         c.addWidget(self.title)
         self.details = label("", muted=True, wrap=True)
         c.addWidget(self.details)
-        self.open_button = QPushButton("Open in a mod…")
+        self.open_button = QPushButton("Use this shot…")
         self.open_button.setObjectName("Primary")
-        self.open_button.setToolTip("Use this shot as a mod's thumbnail or one of its images")
+        self.open_button.setToolTip("Put it in a mod, as the thumbnail or one of the images")
         self.open_button.clicked.connect(lambda: self._open(self.browser.order[0]) if self.browser.order else None)
         c.addWidget(self.open_button)
         self.used_button = QPushButton("Mark as used")
@@ -228,20 +230,21 @@ class LibraryScreen(QWidget):
         self._state = "ok" if ok else "missing"
         self.shots = {s.path: s for s in shots}
         if ok:
-            self.used.prune(s.name for s in shots)
+            names = [s.name for s in shots]
+            self.used.prune(names)
+            self.imported.prune(names)
         self.apply_filters()
         if self._select_next:
             self.browser.select_paths(self._select_next)
             self._select_next = []
 
     def filter(self) -> library.Filter:
-        return library.Filter(self.kind.value(), self.only_used.isChecked(), self.only_old.isChecked(),
-                              self.exports.switch.isChecked())
+        return library.Filter(self.kind.value(), self.only_old.isChecked(), self.exports.switch.isChecked())
 
     def apply_filters(self):
         f = self.filter()
         entries = [Entry(s.path, s.name, s.created, s.size, s.name in self.used) for s in self.shots.values()
-                   if f.matches(s, s.name in self.used)]
+                   if f.matches(s, s.name in self.used, s.name in self.imported)]
         if not self.ctx.screenshots_dir:
             empty = "No Screenshots folder set. Choose one in Settings."
         elif self._state == "reading":
@@ -295,7 +298,7 @@ class LibraryScreen(QWidget):
         else:
             self.title.setText(f"{len(shots)} selected" if shots else "Nothing selected")
             self.details.setText(library.describe(shots) if shots else
-                                 "Click a shot to see it here. Double-click to open it.")
+                                 "Click a shot to see it here. Double-click to use it in a mod.")
         self.open_button.setVisible(one is not None)
         self.open_button.setEnabled(one is not None and not one.leftover)
         markable = self._markable()
@@ -310,7 +313,8 @@ class LibraryScreen(QWidget):
         self.recycle_button.setEnabled(bool(shots) and not self._busy)
 
     def _describe(self, s: library.Shot) -> str:
-        lines = [s.leftover or library.KIND_NAMES[s.kind], files.ago(s.created) + " · " + files.human_size(s.size)]
+        kind = "Imported image" if s.kind == library.OTHER and s.name in self.imported else library.KIND_NAMES[s.kind]
+        lines = [s.leftover or kind, files.ago(s.created) + " · " + files.human_size(s.size)]
         low = [f.name.lower() for f in s.files[1:] if not f.name.lower().endswith(".cid")]
         extras = [text for text, found in (
             ("layout", any(n.endswith(".json") for n in low)), ("rough preview", any("_preview." in n for n in low)),
@@ -344,7 +348,7 @@ class LibraryScreen(QWidget):
         """Also called after an export, with the shots that went into it."""
         self.used.mark([Path(p).name for p in paths], used)
         self.browser.set_used(paths, used)
-        if self.only_used.isChecked():
+        if self.kind.value() == library.USED:
             self.apply_filters()
         self._selection_changed()
 
@@ -355,7 +359,7 @@ class LibraryScreen(QWidget):
         menu = QMenu(self)
         if len(shots) == 1:
             if not shots[0].leftover:
-                menu.addAction("Open in a mod…", lambda: self._open(shots[0].path))
+                menu.addAction("Use this shot…", lambda: self._open(shots[0].path))
             menu.addAction("Show in File Explorer", lambda: self._show_file(shots[0].path))
         if self._markable():
             menu.addAction(self.used_button.text(), self._toggle_used)
@@ -385,8 +389,8 @@ class LibraryScreen(QWidget):
         done, problems = res
         if done:
             self.kind.set_value("")             # so the new images show
-            for chip in (self.only_used, self.only_old):
-                chip.setChecked(False)
+            self.only_old.setChecked(False)
+            self.imported.mark(Path(p).name for p in done)
             self._select_next = done
             self.message.emit(f"Imported {len(done)} image{'s' if len(done) != 1 else ''}.")
             self.refresh()

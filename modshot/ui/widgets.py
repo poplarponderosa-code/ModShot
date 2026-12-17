@@ -4,7 +4,7 @@ from __future__ import annotations
 from PIL import Image
 from PySide6.QtCore import (QEvent, QObject, QPoint, QPointF, QPropertyAnimation, QRect, QRectF, QSize, Qt,
                             Signal, Property)
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QApplication, QButtonGroup,
                                QColorDialog, QComboBox, QFrame, QHBoxLayout, QLabel, QLayout,
                                QPushButton, QAbstractScrollArea, QSizePolicy, QSlider, QSpinBox,
@@ -228,6 +228,26 @@ class SliderRow(QWidget):
         self.value_label.setText(fmt(self.slider.value()))
 
 
+class ChoiceButton(QPushButton):
+    """A button that stays on. Its text turns bold then, so there's always room for that."""
+
+    def __init__(self, text="", parent=None):
+        super().__init__(text, parent)
+        self.setCheckable(True)
+
+    def sizeHint(self):
+        self.ensurePolished()
+        bold = QFont(self.font())
+        bold.setWeight(QFont.DemiBold)
+        size = super().sizeHint()
+        # 12 px padding and a 1 px border on each side (theme.py), and a little air.
+        size.setWidth(max(size.width(), QFontMetrics(bold).horizontalAdvance(self.text()) + 30))
+        return size
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
+
+
 class Segmented(QWidget):
     """A row of mutually exclusive buttons."""
     changed = Signal(str)
@@ -241,8 +261,7 @@ class Segmented(QWidget):
         self.group.setExclusive(True)
         self.buttons = {}
         for key, text in options:
-            b = QPushButton(text)
-            b.setCheckable(True)
+            b = ChoiceButton(text)
             b.setCursor(Qt.PointingHandCursor)
             b.setChecked(key == value)
             b.clicked.connect(lambda _=False, k=key: self.changed.emit(k))

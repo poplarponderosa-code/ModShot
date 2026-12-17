@@ -82,17 +82,18 @@ def test_scan_groups_and_sorts_by_format(shots):
 def test_filters(shots):
     found = library.scan(shots)
 
-    def names(used=(), now=None, **kw):
+    def names(used=(), imported=(), now=None, **kw):
         f = library.Filter(**kw)
-        return {s.name for s in found if f.matches(s, s.name in used, now)}
+        return {s.name for s in found if f.matches(s, s.name in used, s.name in imported, now)}
     assert len(names()) == 6                                        # leftovers stay out of All
     assert "Thumbnail_Pine Harbour.png" not in names(hide_exports=True)
     assert names(kind=library.EXPORT, hide_exports=True) == {"Thumbnail_Pine Harbour.png"}
     assert names(kind=THUMB) == {f"{T}.png"}
     assert len(names(kind=library.OTHER)) == 4                      # the ordinary screenshot and 3 leftovers
-    assert names(used={f"{P}.png"}) and names(used={f"{P}.png"}, **{"kind": THUMB}) == {f"{T}.png"}
-    f = library.Filter(used=True)
-    assert [s.name for s in found if f.matches(s, s.name == f"{P}.png")] == [f"{P}.png"]
+    assert names(used={f"{P}.png"}, kind=library.USED) == {f"{P}.png"} and not names(kind=library.USED)
+    mine = {"05-December-10-00-00.png"}
+    assert names(imported=mine, kind=library.IMPORTS) == mine
+    assert not names(imported=mine, kind=library.OTHER) & mine and len(names(imported=mine)) == 6
     assert names(old=True) == set() and len(names(old=True, now=time.time() + 31 * 86400)) == 6
 
 
@@ -272,9 +273,23 @@ def test_library_backup_and_used_marks(ctx, shots, tmp_path):
     assert len(list((tmp_path / "backup").iterdir())) == 5 and (shots / f"{T}.png").exists()
     QTest.mouseClick(w.used_button, Qt.LeftButton)
     assert w.used_button.text() == "Mark as not used" and w.browser.is_used(str(shots / f"{T}.png"))
-    QTest.mouseClick(w.only_used, Qt.LeftButton)
+    QTest.mouseClick(w.kind.buttons[library.USED], Qt.LeftButton)
     assert w.browser.model.rowCount() == 1
     assert f"{T}.png" in library.UsedShots()                # remembered
+    w.close()
+
+
+def test_library_import_shows_under_imports(ctx, shots, tmp_path):
+    pic(tmp_path / "art.png")
+    w = open_library(ctx)
+    w.import_files([str(tmp_path / "art.png")])
+    wait_for(lambda: [s.name for s in w.selected()] == ["art.png"])
+    assert "Imported image" in w.details.text()
+    QTest.mouseClick(w.kind.buttons[library.IMPORTS], Qt.LeftButton)
+    assert w.browser.model.rowCount() == 1
+    QTest.mouseClick(w.kind.buttons[library.OTHER], Qt.LeftButton)
+    assert "art.png" not in {s.name for s in w._shown()}
+    assert "art.png" in library.ImportedImages()
     w.close()
 
 

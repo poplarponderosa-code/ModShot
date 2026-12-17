@@ -157,25 +157,76 @@ def test_tone_reset_button_works_after_moving_a_slider(ctx):
     ed.close_mod()
 
 
-def test_move_tip_shows_until_got_it_then_never_again(ctx, monkeypatch):
+def test_move_tip_shows_until_got_it_then_never_again(ctx):
     from modshot.ui.editor import ModEditor
 
     def grab():
         ed = ModEditor(ctx)
         ed.resize(1300, 900)
         ed.show()
-        hit = Hit.__new__(Hit)
-        hit.kind, hit.index, hit.ax, hit.ay = "text", 0, 0.5, 0.5
+        hit = Hit("text", 0, 0.4, 0.4, 0.6, 0.6)
         ed.canvas.set_image(QImage(50, 50, QImage.Format_RGB32), [hit])
         assert not ed.move_tip.isVisible()
         QTest.mouseClick(ed.canvas, Qt.LeftButton, Qt.NoModifier, ed.canvas.rect().center())
         return ed
-    monkeypatch.setattr(Hit, "contains", lambda self, x, y: True)
-    monkeypatch.setattr(Hit, "corners", lambda self: [(.4, .4), (.6, .4), (.6, .6), (.4, .6)])
     ed = grab()
     assert ed.move_tip.isVisible()
     assert ed.canvas.rect().contains(ed.move_tip.geometry())
     QTest.mouseClick(ed.move_tip.ok, Qt.LeftButton)
     assert not ed.move_tip.isVisible()
-    assert not grab().move_tip.isVisible()
+    ed.close()
+    ed = grab()
+    assert not ed.move_tip.isVisible()
+    ed.close()
     assert Settings.load().tips_seen == ["move-layer"]      # remembered after a restart
+
+
+def test_thumbnail_tile_is_a_plus_until_a_shot_is_picked(ctx, monkeypatch):
+    from pathlib import Path
+    from modshot.ui import editor as editor_mod
+    from modshot.ui import theme
+    theme.apply("dark")
+    ed = editor_mod.ModEditor(ctx)
+    ed.resize(1300, 900)
+    ed.show()
+    mod = ModProject()
+    mod.add_preview(str(Path(ctx.screenshots_dir) / "a.png"))
+    ed.open(mod)
+    ed.select(("preview", mod.previews[0].id))
+    QTest.qWait(50)
+    strip = ed.strip
+    tile = strip.list.visualItemRect(strip.list.item(0))
+    tile_y = strip.list.viewport().mapTo(strip, tile.center()).y()
+    thumb_y = strip.thumb.mapTo(strip, strip.thumb.rect().center()).y()
+    assert abs(tile_y - thumb_y) <= 1 and abs(tile.height() - strip.thumb.height()) <= 1
+    answers = ["", str(Path(ctx.screenshots_dir) / "b.png")]
+    asked = []
+
+    def pick(*a):
+        asked.append(a)
+        return answers.pop(0)
+    monkeypatch.setattr(editor_mod, "pick_shot", pick)
+    QTest.mouseClick(strip.thumb, Qt.LeftButton)            # cancelled: still a "+"
+    assert len(asked) == 1 and strip._thumb_empty and ed.current == ("thumb", "")
+    QTest.mouseClick(strip.thumb, Qt.LeftButton)
+    assert mod.thumb.shot.endswith("b.png") and not strip._thumb_empty
+    QTest.mouseClick(strip.thumb, Qt.LeftButton)            # now it only selects
+    assert len(asked) == 2
+    ed.close_mod()
+
+
+def test_choice_buttons_have_room_for_bold_text(ctx):
+    from PySide6.QtGui import QFont, QFontMetrics
+    from modshot.ui import theme
+    from modshot.ui.widgets import Segmented
+    theme.apply("dark")
+    seg = Segmented([("a", "Preview"), ("b", "YouTube"), ("c", "Other")], "a")
+    seg.show()
+    QTest.qWait(20)
+    for b in seg.buttons.values():
+        before = b.width()
+        b.click()
+        QTest.qWait(5)
+        bold = QFont(b.font())
+        bold.setWeight(QFont.DemiBold)
+        assert b.width() == before >= QFontMetrics(bold).horizontalAdvance(b.text()) + 26

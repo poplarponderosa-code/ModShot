@@ -8,10 +8,10 @@ to reorder them: for a map, whichever image is first becomes the Preview Image.
 from __future__ import annotations
 
 from PIL import Image, ImageDraw
-from PySide6.QtCore import QByteArray, QMimeData, QPoint, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QDrag, QIcon, QPainter, QPen
+from PySide6.QtCore import QByteArray, QMimeData, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QDrag, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFrame, QHBoxLayout, QListView, QListWidget,
-                               QListWidgetItem, QMenu, QToolButton, QVBoxLayout)
+                               QListWidgetItem, QMenu, QToolButton, QVBoxLayout, QWidget)
 
 from ..core.model import MAX_PREVIEWS
 from .widgets import ToggleSwitch, label, pil_to_pixmap
@@ -21,6 +21,8 @@ TILE_W = int(TILE_H * 16 / 9)
 BADGE = {"branded": "B", "caption": "C", "plain": "P"}
 BADGE_NAME = {"branded": "Branded", "caption": "Caption", "plain": "Plain"}
 PLUS = "+"
+HEAD_H = 26             # the headings above the tiles
+TILE_TOP = 8            # from the top of the images' box to a tile
 
 
 def short_label(image_label: str) -> str:
@@ -191,6 +193,7 @@ class TileList(QListWidget):
 
 class Filmstrip(QFrame):
     selectThumb = Signal()
+    pickThumb = Signal()                 # the thumbnail's "+": no screenshot yet
     selectPreview = Signal(str)          # image id
     addPreview = Signal()
     reordered = Signal(list)             # image ids in the new order
@@ -206,16 +209,23 @@ class Filmstrip(QFrame):
         lay.setSpacing(10)
 
         self.thumb = QToolButton()
+        self.thumb.setObjectName("ThumbTile")
         self.thumb.setCheckable(True)
         self.thumb.setIconSize(QSize(TILE_H, TILE_H))
-        self.thumb.setFixedSize(TILE_H + 12, TILE_H + 12)
-        self.thumb.setToolTip("Thumbnail (1:1): the square image in the PDX Mods list")
+        self.thumb.setFixedSize(TILE_H + 8, TILE_H + 14)      # as tall as a selected image
         self.thumb.setAccessibleName("Thumbnail")
         self.thumb.clicked.connect(self._thumb_clicked)
         col = QVBoxLayout()
         col.setSpacing(2)
-        col.addWidget(label("THUMBNAIL", section=True))
-        col.addWidget(self.thumb)
+        title = label("THUMBNAIL", section=True)
+        title.setFixedHeight(HEAD_H)
+        col.addWidget(title)
+        # The same box as the images' row, with the tile at the same height in it.
+        box = QWidget()
+        box.setFixedSize(TILE_H + 8, TILE_H + 30)
+        self.thumb.setParent(box)
+        self.thumb.move(0, TILE_TOP)
+        col.addWidget(box)
         lay.addLayout(col)
         sep = QFrame()
         sep.setFrameShape(QFrame.VLine)
@@ -223,7 +233,10 @@ class Filmstrip(QFrame):
 
         col = QVBoxLayout()
         col.setSpacing(2)
-        head = QHBoxLayout()
+        top = QWidget()
+        top.setFixedHeight(HEAD_H)
+        head = QHBoxLayout(top)
+        head.setContentsMargins(0, 0, 0, 0)
         self.count = label("PREVIEW IMAGE AND SCREENSHOTS", section=True)
         head.addWidget(self.count)
         head.addStretch(1)
@@ -235,7 +248,7 @@ class Filmstrip(QFrame):
         brand_label.setToolTip(tip)
         self.brand_all.toggled.connect(self.brandAllToggled)
         head.addWidget(self.brand_all)
-        col.addLayout(head)
+        col.addWidget(top)
         self.list = TileList()
         self.list.setIconSize(QSize(TILE_W, TILE_H))
         self.list.setFixedHeight(TILE_H + 30)
@@ -252,7 +265,9 @@ class Filmstrip(QFrame):
         lay.addLayout(col, 1)
         self._building = False
         self._blank = QIcon(pil_to_pixmap(Image.new("RGB", (TILE_W, TILE_H), (90, 94, 100))))
-        self._plus = None
+        self._plus: dict[int, QIcon] = {}
+        self._thumb_empty = False
+        self.set_thumb_empty(True)
         self._selected: tuple[str, str] = ("thumb", "")
 
     # -- building -------------------------------------------------------------
@@ -274,7 +289,7 @@ class Filmstrip(QFrame):
             plus = QListWidgetItem()
             plus.setData(Qt.UserRole, PLUS)
             plus.setFlags(Qt.ItemIsEnabled)
-            plus.setIcon(self._plus_icon())
+            plus.setIcon(self._plus_icon(TILE_W))
             plus.setToolTip("Add images (pick several at once)")
             plus.setSizeHint(QSize(TILE_W + 8, TILE_H + 8))
             self.list.addItem(plus)
@@ -285,16 +300,32 @@ class Filmstrip(QFrame):
         self._building = False
         self.set_selected(selected)
 
-    def _plus_icon(self) -> QIcon:
-        if self._plus is None:
-            img = Image.new("RGBA", (TILE_W, TILE_H), (0, 0, 0, 0))
-            d = ImageDraw.Draw(img)
-            d.rounded_rectangle([2, 2, TILE_W - 3, TILE_H - 3], radius=8, outline=(128, 132, 140, 200), width=2)
-            cx, cy = TILE_W // 2, TILE_H // 2
-            d.line([cx - 10, cy, cx + 10, cy], fill=(128, 132, 140, 255), width=2)
-            d.line([cx, cy - 10, cx, cy + 10], fill=(128, 132, 140, 255), width=2)
-            self._plus = QIcon(pil_to_pixmap(img))
-        return self._plus
+    def _plus_icon(self, width: int) -> QIcon:
+        """The "+" slot, `width` wide: the same for the thumbnail and the images."""
+        if width not in self._plus:
+            pix = QPixmap(width * 3, TILE_H * 3)          # drawn large, so it's smooth on any display
+            pix.setDevicePixelRatio(3)
+            pix.fill(Qt.transparent)
+            p = QPainter(pix)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(QPen(QColor(128, 132, 140), 1.75, Qt.SolidLine, Qt.RoundCap))
+            p.drawRoundedRect(QRectF(2, 2, width - 4, TILE_H - 4), 8, 8)
+            cx, cy = width / 2, TILE_H / 2
+            p.drawLine(QPointF(cx - 10, cy), QPointF(cx + 10, cy))
+            p.drawLine(QPointF(cx, cy - 10), QPointF(cx, cy + 10))
+            p.end()
+            self._plus[width] = QIcon(pix)
+        return self._plus[width]
+
+    def set_thumb_empty(self, empty: bool):
+        """No screenshot picked for the thumbnail yet: its tile is a "+" slot."""
+        if empty:
+            self.thumb.setIcon(self._plus_icon(TILE_H))
+        elif self._thumb_empty:
+            self.thumb.setIcon(self._blank)
+        self._thumb_empty = empty
+        self.thumb.setToolTip("Pick the thumbnail's screenshot" if empty else
+                              "Thumbnail (1:1): the square image in the PDX Mods list")
 
     def set_selected(self, selected: tuple[str, str]):
         self._selected = selected
@@ -323,8 +354,8 @@ class Filmstrip(QFrame):
 
     # -- events ---------------------------------------------------------------
     def _thumb_clicked(self):
-        self.thumb.setChecked(True)
-        self.selectThumb.emit()
+        self.thumb.setChecked(self._selected[0] == "thumb" or not self._thumb_empty)
+        (self.pickThumb if self._thumb_empty else self.selectThumb).emit()
 
     def _clicked(self, it: QListWidgetItem):
         pid = it.data(Qt.UserRole)

@@ -97,22 +97,28 @@ def paint_badge(painter: QPainter, centre: QPointF, n: int, d: float):
 
 
 def paint_used(painter: QPainter, area: QRectF, small: bool = False):
-    """A "Used" tag in the picture's top-left corner (just a tick in List)."""
+    """A "Used" tag in the picture's top-left corner (just the tick in List)."""
     painter.save()
     painter.setRenderHint(QPainter.Antialiasing)
     f = QFont(painter.font())
     f.setPointSizeF(8)
     f.setBold(True)
     painter.setFont(f)
-    text = "✓" if small else "✓ Used"
-    w, h = QFontMetricsF(f).horizontalAdvance(text) + (8 if small else 12), 14 if small else 20
+    h = 16.0 if small else 20.0
+    w = h if small else h + QFontMetricsF(f).horizontalAdvance("Used") + 7
     gap = 2 if small else 6
     box = QRectF(area.left() + gap, area.top() + gap, w, h)
     painter.setPen(Qt.NoPen)
     painter.setBrush(QColor(20, 22, 26, 215))
     painter.drawRoundedRect(box, 5, 5)
-    painter.setPen(QColor("#ffffff"))
-    painter.drawText(box, Qt.AlignCenter, text)
+    # The tick is drawn, not typed: the font's own one looked ragged at this size.
+    c = QPointF(box.left() + h / 2 + (0 if small else 1), box.center().y())
+    painter.setBrush(Qt.NoBrush)
+    painter.setPen(QPen(QColor("#5cc496"), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    painter.drawPolyline([c + QPointF(-4, 0.2), c + QPointF(-1.2, 3), c + QPointF(4, -3)])
+    if not small:
+        painter.setPen(QColor("#ffffff"))
+        painter.drawText(box.adjusted(h, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, "Used")
     painter.restore()
 
 

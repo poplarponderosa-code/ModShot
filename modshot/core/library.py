@@ -24,10 +24,12 @@ from .model import PREVIEW, PREVIEW_ASPECT, THUMB, THUMB_ASPECT, Crop, Layout, M
 from .settings import app_data_dir
 
 YOUTUBE = "youtube"
-OTHER = "other"             # an ordinary picture: "Not a shot"
+OTHER = "other"             # an ordinary picture, not taken with Photo Mode Overlay
 EXPORT = "export"
+IMPORTS = "imports"         # filters only: imported images, and used shots of any kind
+USED = "used"
 KINDS = (THUMB, PREVIEW, YOUTUBE, OTHER, EXPORT)
-KIND_NAMES = {THUMB: "Thumb shot", PREVIEW: "Preview shot", YOUTUBE: "YouTube shot", OTHER: "Not a shot",
+KIND_NAMES = {THUMB: "Thumb shot", PREVIEW: "Preview shot", YOUTUBE: "YouTube shot", OTHER: "Screenshot",
               EXPORT: "Export"}
 OLD_DAYS = 30
 IMPORT_EXTS = (".png", ".jpg", ".jpeg", ".webp")
@@ -169,19 +171,22 @@ def scan(folder: str | Path, backup_dir: str | Path | None = None) -> list[Shot]
 
 @dataclass
 class Filter:
-    kind: str = ""                  # "" = every kind
-    used: bool = False              # only used shots
+    kind: str = ""                  # "" = everything, one of KINDS, IMPORTS or USED
     old: bool = False               # only older than 30 days
     hide_exports: bool = False
 
-    def matches(self, shot: Shot, used: bool, now: float | None = None) -> bool:
+    def matches(self, shot: Shot, used: bool = False, imported: bool = False, now: float | None = None) -> bool:
         if shot.leftover and self.kind != OTHER:
-            return False            # leftovers only show under "Not a shot"
-        if self.kind and shot.kind != self.kind:
+            return False            # leftovers only show under "Other"
+        if self.kind == USED:
+            if not used:
+                return False
+        elif self.kind == IMPORTS:
+            if not imported:
+                return False
+        elif self.kind and shot.kind != self.kind or self.kind == OTHER and imported:
             return False
         if self.hide_exports and shot.kind == EXPORT and self.kind != EXPORT:
-            return False
-        if self.used and not used:
             return False
         return not self.old or ((now or time.time()) - shot.created) / 86400 > OLD_DAYS
 
@@ -194,16 +199,17 @@ def describe(shots: list[Shot]) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Used marks
+# Used marks and imported images
 # ---------------------------------------------------------------------------
 
-class UsedShots:
-    """File names of shots that were exported, in ModShot's settings folder. A file
-    from a newer ModShot is read but never written."""
+class NameList:
+    """File names ModShot remembers something about, in its own settings folder. A
+    file from a newer ModShot is read but never written."""
     VERSION = 1
+    FILE = KEY = ""
 
     def __init__(self, path: Path | None = None):
-        self.path = path or app_data_dir() / "used-shots.json"
+        self.path = path or app_data_dir() / self.FILE
         self.names: dict[str, str] = {}         # lower case -> as written
         self.extra: dict = {}
         self.writable = True
@@ -215,9 +221,9 @@ class UsedShots:
             return
         version = data.get("format_version", 1)
         self.writable = isinstance(version, int) and version <= self.VERSION
-        names = data.get("used")
+        names = data.get(self.KEY)
         self.names = {n.lower(): n for n in names if isinstance(n, str)} if isinstance(names, list) else {}
-        self.extra = {k: v for k, v in data.items() if k not in ("format_version", "used")}
+        self.extra = {k: v for k, v in data.items() if k not in ("format_version", self.KEY)}
 
     def __contains__(self, name: str) -> bool:
         return name.lower() in self.names
@@ -233,20 +239,30 @@ class UsedShots:
             self._save()
 
     def prune(self, existing) -> None:
-        """Forget shots whose picture is gone. Only call it after a scan that worked."""
+        """Forget names whose file is gone. Only call it after a scan that worked."""
         keep = {n.lower() for n in existing}
         self.mark([n for k, n in self.names.items() if k not in keep], used=False)
 
     def _save(self) -> None:
         if not self.writable:
             return
-        doc = {**self.extra, "format_version": self.VERSION, "used": sorted(self.names.values(), key=str.lower)}
+        doc = {**self.extra, "format_version": self.VERSION, self.KEY: sorted(self.names.values(), key=str.lower)}
         tmp = self.path.with_name(self.path.name + ".tmp")
         try:
             tmp.write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, self.path)
         except OSError:
             pass                    # only a reminder: never worth stopping an export for
+
+
+class UsedShots(NameList):
+    """Shots that were exported in a mod, or marked by hand."""
+    FILE, KEY = "used-shots.json", "used"
+
+
+class ImportedImages(NameList):
+    """Images brought in with Import."""
+    FILE, KEY = "imported-images.json", "imported"
 
 
 # ---------------------------------------------------------------------------

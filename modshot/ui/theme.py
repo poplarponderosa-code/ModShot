@@ -112,6 +112,9 @@ QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center 
 QToolButton#IconTool {{ background: transparent; border: 1px solid transparent; border-radius: 7px; padding: 4px; }}
 QToolButton#IconTool:hover {{ background: {c['hover']}; }}
 QToolButton#IconTool:checked {{ background: {c['accent_soft']}; border-color: {c['accent']}; }}
+QToolButton#ThumbTile {{ background: transparent; border: none; border-radius: 6px; padding: 0; }}
+QToolButton#ThumbTile:hover {{ background: {c['hover']}; }}
+QToolButton#ThumbTile:checked {{ background: {c['accent_soft']}; }}
 QSpinBox#PosBox {{ padding: 4px 6px; }}
 QComboBox {{ combobox-popup: 0; }}
 

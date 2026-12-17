@@ -27,7 +27,7 @@ class OpenShotDialog(QDialog):
         self.is_new = True
         self.role = THUMB
         self._loaded: ModProject | None = None
-        self.setWindowTitle("Open in a mod")
+        self.setWindowTitle("Use this shot")
         self.setMinimumWidth(480)
         lay = QVBoxLayout(self)
         lay.setSpacing(10)

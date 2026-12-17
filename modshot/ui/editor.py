@@ -90,6 +90,7 @@ class ModEditor(QWidget):
         c.emptyClicked.connect(self.change_shot)
         s = self.strip
         s.selectThumb.connect(lambda: self.select(("thumb", "")))
+        s.pickThumb.connect(self._pick_thumb)
         s.selectPreview.connect(lambda pid: self.select(("preview", pid)))
         s.addPreview.connect(self.add_preview)
         s.reordered.connect(self._reordered)
@@ -320,6 +321,7 @@ class ModEditor(QWidget):
         m = self.mod
         self.strip.set_items([(p.id, p.kind, m.image_label(i)) for i, p in enumerate(m.previews)], self.current,
                              m.is_map)
+        self.strip.set_thumb_empty(not m.thumb.shot)
         self.strip.set_brand_all(bool(self.mod.previews) and all(p.kind == "branded" for p in self.mod.previews))
         self._queue_tiles()
 
@@ -624,7 +626,8 @@ class ModEditor(QWidget):
                             caps, fast=True, tone=pic.tone())
             img = img.resize((w, h), Image.BILINEAR)
         if kind == "thumb":
-            self.strip.set_thumb_image(img)
+            if pic.shot:
+                self.strip.set_thumb_image(img)
         else:
             n = next(i for i, p in enumerate(self.mod.previews) if p.id == pid)
             self.strip.set_preview_image(pid, with_badge(img, pic.kind, self.mod.image_label(n)))
@@ -654,6 +657,11 @@ class ModEditor(QWidget):
         self._ensure_sources()
         self.structure_edited()
         self.select(self.current)
+
+    def _pick_thumb(self):
+        """The "+" on the thumbnail's tile."""
+        self.select(("thumb", ""))
+        self.change_shot()
 
     def reset_crop(self):
         pic = self.current_picture()
