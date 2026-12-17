@@ -48,6 +48,10 @@ class Settings(Record):
     brand: BrandKit = field(default_factory=BrandKit)
     guides: dict = field(default_factory=lambda: dict(GUIDE_DEFAULTS))   # one setting for every format
     text_outline: dict = field(default_factory=lambda: dict(TEXT_OUTLINE_DEFAULT))   # last used, for new text
+    tips_seen: list = field(default_factory=list)   # one-time tips answered with "Got it"
+    backup_dir: str = ""             # where Library backs screenshots up to
+    library_view: str = "large"      # like picker_view, for Library
+    hide_exports: bool = False       # Library's switch
     picker_view: str = "large"       # Add images window: "list", "small", "medium" or "large"
     last_update_check: float = 0.0
     window_geometry: str = ""

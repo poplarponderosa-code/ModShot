@@ -26,6 +26,7 @@ from .filmstrip import Filmstrip, preview_menu, with_badge
 from .panels import (GuidesBar, ImageSection, LayersSection, PictureSection, PreviewSection, StyleSection,
                      TextSection, new_image_layer, new_text_layer)
 from .shot_picker import pick_shot, pick_shots
+from .tips import MOVE_LAYER, Tip
 from .widgets import KIND_TIPS, ColorButton, FontCombo, Segmented, UndoBar, icon_tool, label, pil_to_qimage
 
 ACCENT_TIP = "Accent colour: used for banner and label boxes and the frame border on this mod."
@@ -67,6 +68,9 @@ class ModEditor(QWidget):
         stage.addWidget(self._build_canvas_bar())
         self.canvas = Canvas()
         self.canvas.set_guides(ctx.settings.guides)
+        self.move_tip = Tip(ctx, MOVE_LAYER, "Drag to move. Hold Alt while dragging to move freely without "
+                                             "snapping.", self.canvas)
+        self.canvas.layerGrabbed.connect(self.move_tip.show_once)
         stage.addWidget(self.canvas, 1)
         middle.addLayout(stage, 1)
         middle.addWidget(self._build_side())

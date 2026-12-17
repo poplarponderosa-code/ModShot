@@ -128,6 +128,7 @@ QLabel#StepSummary {{ color: {c['muted']}; font-size: 9pt; }}
 QLabel#Badge {{ background: {c['accent_soft']}; color: {c['accent']}; border-radius: 13px;
     font-weight: 700; min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; }}
 
+QSlider:horizontal {{ min-height: 22px; }}
 QSlider::groove:horizontal {{ height: 4px; background: {c['border']}; border-radius: 2px; }}
 QSlider::sub-page:horizontal {{ background: {c['accent']}; border-radius: 2px; }}
 QSlider::handle:horizontal {{ background: {c['accent']}; width: 16px; height: 16px; margin: -6px 0;

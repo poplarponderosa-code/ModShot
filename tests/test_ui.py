@@ -6,8 +6,8 @@ os.environ.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")
 
 import pytest
 from PIL import Image
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -15,7 +15,6 @@ from modshot.core.fonts import FontResolver
 from modshot.core.model import ModProject
 from modshot.core.render import Hit
 from modshot.core.settings import Settings
-from modshot.ui import canvas as canvas_mod
 from modshot.ui import shot_picker
 from modshot.ui.context import AppContext
 
@@ -158,34 +157,25 @@ def test_tone_reset_button_works_after_moving_a_slider(ctx):
     ed.close_mod()
 
 
-def test_alt_hint_only_over_layers_then_fades(ctx, monkeypatch):
-    c = canvas_mod.Canvas()
-    c.resize(600, 600)
-    c.show()
-    hit = Hit.__new__(Hit)
-    hit.kind, hit.index, hit.ax, hit.ay = "text", 0, 0.5, 0.5
-    monkeypatch.setattr(Hit, "contains", lambda self, x, y: 0.4 < x < 0.6 and 0.4 < y < 0.6)
-    monkeypatch.setattr(Hit, "corners", lambda self: [(.4, .4), (.6, .4), (.6, .6), (.4, .6)])
-    from PySide6.QtGui import QImage
-    c.set_image(QImage(50, 50, QImage.Format_RGB32), [hit])
-    c._hint_timer.setInterval(60)
-    c._hint_fade.setDuration(60)
+def test_move_tip_shows_until_got_it_then_never_again(ctx, monkeypatch):
+    from modshot.ui.editor import ModEditor
 
-    def move(x, y):
-        pos = QPointF(x, y)
-        c.mouseMoveEvent(QMouseEvent(QEvent.MouseMove, pos, c.mapToGlobal(pos), Qt.NoButton, Qt.NoButton,
-                                     Qt.NoModifier))
-    assert not c.toolTip()
-    move(60, 60)
-    assert not c.hint_visible()                 # over the picture: nothing
-    move(300, 300)
-    assert c.hint_visible()
-    QTest.qWait(250)
-    assert not c.hint_visible()                 # faded by itself
-    move(305, 300)
-    assert not c.hint_visible()                 # still on the same layer: not again
-    move(60, 60)
-    move(300, 300)
-    assert c.hint_visible()
-    move(60, 60)
-    assert not c.hint_visible()                 # off the layer: gone
+    def grab():
+        ed = ModEditor(ctx)
+        ed.resize(1300, 900)
+        ed.show()
+        hit = Hit.__new__(Hit)
+        hit.kind, hit.index, hit.ax, hit.ay = "text", 0, 0.5, 0.5
+        ed.canvas.set_image(QImage(50, 50, QImage.Format_RGB32), [hit])
+        assert not ed.move_tip.isVisible()
+        QTest.mouseClick(ed.canvas, Qt.LeftButton, Qt.NoModifier, ed.canvas.rect().center())
+        return ed
+    monkeypatch.setattr(Hit, "contains", lambda self, x, y: True)
+    monkeypatch.setattr(Hit, "corners", lambda self: [(.4, .4), (.6, .4), (.6, .6), (.4, .6)])
+    ed = grab()
+    assert ed.move_tip.isVisible()
+    assert ed.canvas.rect().contains(ed.move_tip.geometry())
+    QTest.mouseClick(ed.move_tip.ok, Qt.LeftButton)
+    assert not ed.move_tip.isVisible()
+    assert not grab().move_tip.isVisible()
+    assert Settings.load().tips_seen == ["move-layer"]      # remembered after a restart

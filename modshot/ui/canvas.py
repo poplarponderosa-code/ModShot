@@ -3,14 +3,13 @@
 Drag text or an image to move it: while dragging, the distances in pixels (at
 export size) to the nearest edges are shown, and the layer snaps to the centre,
 the guides, the margin lines (when margins are on) and to equal distances, e.g.
-a logo as far from the top as from the left. Hold Alt to drag without snapping
-(a hint says so when the pointer moves onto a layer, then fades away).
+a logo as far from the top as from the left. Hold Alt to drag without snapping.
 Drag anywhere else to move the picture inside the crop; scroll to zoom. Guides
 are drawn like Photo Mode Overlay's and never exported.
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
@@ -20,8 +19,6 @@ from ..core.render import Hit
 SNAP_PX = 7           # snap distance, in screen pixels
 SNAP_COLOUR = QColor("#ff5ad1")
 MEASURE_COLOUR = QColor("#33b6ff")
-HINT = "Hold Alt while dragging to move freely without snapping."
-HINT_MS, HINT_FADE_MS = 3000, 700     # shown for, then fades out over
 
 
 def box_of(hit: Hit) -> tuple[float, float, float, float]:
@@ -60,6 +57,7 @@ class Canvas(QWidget):
     layerMoved = Signal(str, int, float, float)   # kind, index, x, y (0..1 of the crop)
     panned = Signal(float, float)                 # dx, dy as a fraction of the crop size
     zoomed = Signal(float, float, float)          # factor, about x, about y
+    layerGrabbed = Signal()                       # the mouse went down on a layer that can be moved
     dragFinished = Signal()
     renderSizeChanged = Signal(int, int)
     selectionChanged = Signal(str, int)           # kind ("" = nothing), index
@@ -89,15 +87,6 @@ class Canvas(QWidget):
         self._guides = dict(guide_rules.DEFAULTS)
         self._selected: tuple[str, int] | None = None
         self.locked_kinds = {"caption"}            # can be selected but not dragged
-        self._hint_at: QPointF | None = None       # where the Alt hint shows, None = hidden
-        self._hint_opacity = 0.0
-        self._hint_timer = QTimer(self, singleShot=True, interval=HINT_MS)
-        self._hint_fade = QVariantAnimation(self)
-        self._hint_fade.setDuration(HINT_FADE_MS)
-        self._hint_fade.setStartValue(1.0)
-        self._hint_fade.setEndValue(0.0)
-        self._hint_timer.timeout.connect(self._hint_fade.start)
-        self._hint_fade.valueChanged.connect(self._hint_step)
 
     # -- state ------------------------------------------------------------
     def set_accent(self, color: str):
@@ -146,50 +135,6 @@ class Canvas(QWidget):
 
     def selected(self) -> tuple[str, int] | None:
         return self._selected
-
-    # -- the Alt hint -------------------------------------------------------
-    def _show_hint(self, pos: QPointF):
-        self._hint_fade.stop()
-        self._hint_at, self._hint_opacity = QPointF(pos), 1.0
-        self._hint_timer.start()
-        self.update()
-
-    def _hide_hint(self):
-        self._hint_timer.stop()
-        self._hint_fade.stop()
-        self._hint_at, self._hint_opacity = None, 0.0
-        self.update()
-
-    def _hint_step(self, value):
-        self._hint_opacity = float(value)
-        if self._hint_opacity <= 0.0:
-            self._hint_at = None
-        self.update()
-
-    def hint_visible(self) -> bool:
-        return self._hint_at is not None
-
-    def _paint_hint(self, p: QPainter):
-        if self._hint_at is None:
-            return
-        p.save()
-        font = QFont(p.font())
-        font.setPointSizeF(9)
-        p.setFont(font)
-        fm = QFontMetricsF(font)
-        w, h = fm.horizontalAdvance(HINT) + 20, fm.height() + 12
-        x = min(max(6.0, self._hint_at.x() + 12), max(6.0, self.width() - w - 6))
-        y = self._hint_at.y() + 22
-        if y + h > self.height() - 6:
-            y = self._hint_at.y() - h - 10
-        box = QRectF(x, y, w, h)
-        p.setOpacity(self._hint_opacity)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(20, 22, 26, 230))
-        p.drawRoundedRect(box, 6, 6)
-        p.setPen(QColor("#ffffff"))
-        p.drawText(box, Qt.AlignCenter, HINT)
-        p.restore()
 
     # -- geometry ---------------------------------------------------------
     def image_rect(self) -> QRectF:
@@ -269,7 +214,6 @@ class Canvas(QWidget):
             if sy is not None:
                 y = r.top() + sy * r.height()
                 p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y))
-        self._paint_hint(p)
 
     def _gaps(self, hit: Hit) -> tuple[float, float, float, float]:
         """Left, top, right, bottom gaps in export pixels."""
@@ -346,7 +290,6 @@ class Canvas(QWidget):
             kind, index = self._selected
             self.select(None)
             self._hover = None
-            self._hide_hint()
             self.deleteRequested.emit(kind, index)
             return
         steps = {Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, -1), Qt.Key_Down: (0, 1)}
@@ -376,6 +319,7 @@ class Canvas(QWidget):
             box = (x0 - hit.ax, y0 - hit.ay, x1 - hit.ax, y1 - hit.ay)   # box edges around the anchor
             self._drag = ("layer", hit.kind, hit.index, x - hit.ax, y - hit.ay, box)
             self.setCursor(Qt.ClosedHandCursor)
+            self.layerGrabbed.emit()
         elif not hit:
             self._drag = ("pan", e.position())
             self.setCursor(Qt.SizeAllCursor)
@@ -417,14 +361,8 @@ class Canvas(QWidget):
         if not self._drag:
             hit = self._hit_at(x, y) if self._img is not None else None
             if hit is not self._hover:
-                # A re-render replaces the hits, so compare layers, not objects.
-                same = hit and self._hover and (hit.kind, hit.index) == (self._hover.kind, self._hover.index)
                 self._hover = hit
                 movable = hit is not None and hit.kind not in self.locked_kinds
-                if not movable:
-                    self._hide_hint()
-                elif not same:
-                    self._show_hint(e.position())
                 self.setCursor(Qt.OpenHandCursor if movable else Qt.ArrowCursor)
                 self.update()
             return
@@ -455,7 +393,6 @@ class Canvas(QWidget):
             self.update()
 
     def leaveEvent(self, e):
-        self._hide_hint()
         if self._hover and not self._drag:
             self._hover = None
             self.update()
