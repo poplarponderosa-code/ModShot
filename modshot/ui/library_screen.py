@@ -1,5 +1,5 @@
-"""Library: the game's Screenshots folder. Find shots, open them in a mod, import
-other pictures, and back up or recycle files from the side panel.
+"""Library: the game's Screenshots folder. Find shots, open them in a mod or as a
+YouTube thumbnail, make new shots from other pictures, import pictures, and back up or recycle files from the side panel.
 
 The folder is read again when it changes (e.g. a new capture while ModShot is
 open). Files are only ever removed through the Recycle Bin, after a question.
@@ -66,7 +66,9 @@ class _Picture(QWidget):
 
 
 class LibraryScreen(QWidget):
-    openShot = Signal(str)
+    openShot = Signal(str)              # in the mode it was taken for
+    useInMod = Signal(str)
+    newShot = Signal(str, str)          # path, format
     message = Signal(str)
 
     def __init__(self, ctx: AppContext, parent=None):
@@ -97,7 +99,7 @@ class LibraryScreen(QWidget):
                            "deleted shots)",
             library.IMPORTS: "Images you brought in with Import",
             library.EXPORT: "Finished thumbnails and images made by ModShot",
-            library.USED: "Shots already exported in a mod, or marked as used"})
+            library.USED: "Shots already exported, or marked as used"})
         self.kind.changed.connect(lambda _: self.apply_filters())
         row.addWidget(self.kind)
         row.addStretch(1)
@@ -167,11 +169,16 @@ class LibraryScreen(QWidget):
         c.addWidget(self.details)
         self.open_button = QPushButton("Use this shot…")
         self.open_button.setObjectName("Primary")
-        self.open_button.setToolTip("Put it in a mod, as the thumbnail or one of the images")
         self.open_button.clicked.connect(lambda: self._open(self.browser.order[0]) if self.browser.order else None)
         c.addWidget(self.open_button)
+        self.youtube_button = QPushButton("Send to YouTube…")
+        self.youtube_button.setToolTip("Make a new YouTube shot from this picture and open it. The original stays "
+                                       "as it is.")
+        self.youtube_button.clicked.connect(
+            lambda: self.newShot.emit(self.browser.order[0], library.YOUTUBE) if self.browser.order else None)
+        c.addWidget(self.youtube_button)
         self.used_button = QPushButton("Mark as used")
-        self.used_button.setToolTip("Shots are marked by themselves when you export a mod that uses them")
+        self.used_button.setToolTip("Shots are marked by themselves when you export something that uses them")
         self.used_button.clicked.connect(self._toggle_used)
         c.addWidget(self.used_button)
         lay.addWidget(card)
@@ -298,9 +305,15 @@ class LibraryScreen(QWidget):
         else:
             self.title.setText(f"{len(shots)} selected" if shots else "Nothing selected")
             self.details.setText(library.describe(shots) if shots else
-                                 "Click a shot to see it here. Double-click to use it in a mod.")
+                                 "Click a shot to see it here. Double-click to use it.")
         self.open_button.setVisible(one is not None)
         self.open_button.setEnabled(one is not None and not one.leftover)
+        if one is not None:
+            yt = one.kind == library.YOUTUBE
+            self.open_button.setText("Open in YouTube" if yt else "Use this shot…")
+            self.open_button.setToolTip("Make the YouTube thumbnail" if yt else
+                                        "Put it in a mod, as the thumbnail or one of the images")
+        self.youtube_button.setVisible(one is not None and self._can_copy(one) and one.kind != library.YOUTUBE)
         markable = self._markable()
         self.used_button.setVisible(bool(markable))
         self.used_button.setText("Mark as not used" if self._all_used(markable) else "Mark as used")
@@ -311,6 +324,18 @@ class LibraryScreen(QWidget):
         self.backup_note.setText(f"To {files.display_path(self.ctx.settings.backup_dir)}"
                                  if self.ctx.settings.backup_dir else "No backup folder chosen yet.")
         self.recycle_button.setEnabled(bool(shots) and not self._busy)
+
+    @staticmethod
+    def _can_copy(s: library.Shot) -> bool:
+        """Can a new shot be made from it?"""
+        return not s.leftover and s.kind != library.EXPORT
+
+    def show_shot(self, path: str):
+        """Select a file that was just made."""
+        self.kind.set_value("")
+        self.only_old.setChecked(False)
+        self._select_next = [path]
+        self.refresh()
 
     def _describe(self, s: library.Shot) -> str:
         kind = "Imported image" if s.kind == library.OTHER and s.name in self.imported else library.KIND_NAMES[s.kind]
@@ -359,7 +384,13 @@ class LibraryScreen(QWidget):
         menu = QMenu(self)
         if len(shots) == 1:
             if not shots[0].leftover:
-                menu.addAction("Use this shot…", lambda: self._open(shots[0].path))
+                menu.addAction(self.open_button.text(), lambda: self._open(shots[0].path))
+                if shots[0].kind == library.YOUTUBE:
+                    menu.addAction("Use in a mod…", lambda: self.useInMod.emit(shots[0].path))
+            if self._can_copy(shots[0]):
+                new = menu.addMenu("New shot from this")
+                for fmt, text in ((THUMB, "Thumb…"), (PREVIEW, "Preview…"), (library.YOUTUBE, "YouTube…")):
+                    new.addAction(text, lambda f=fmt: self.newShot.emit(shots[0].path, f))
             menu.addAction("Show in File Explorer", lambda: self._show_file(shots[0].path))
         if self._markable():
             menu.addAction(self.used_button.text(), self._toggle_used)

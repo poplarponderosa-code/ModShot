@@ -58,7 +58,7 @@ def test_every_shape_draws_in_its_colour_and_flips(tmp_path):
     for name in shapes.NAMES:
         lay = Layout(layers=[ImageLayer(shape=name, fill="#FF0000", width=0.5)])
         img, hits = render(src, Crop(), lay, 160, 90, CTX)
-        assert max(p[0] for p in img.getdata()) > 250 and max(p[1] for p in img.getdata()) < 10, name
+        assert max(p[0] for p in img.get_flattened_data()) > 250 and max(p[1] for p in img.get_flattened_data()) < 10, name
         assert hits[0].kind == "image"
     a, b = shapes.picture("arrow", "#FF0000"), shapes.picture("arrow", "#FF0000", flip_x=True)
     assert a.tobytes() != b.tobytes() and a.size == b.size
@@ -89,7 +89,7 @@ def test_each_line_can_have_its_colour():
     t.size = 0.3
     img, _ = render(Image.new("RGB", (160, 90)), Crop(), Layout(layers=[t]), 160, 90, CTX)
     top, bottom = img.crop((0, 0, 160, 45)), img.crop((0, 45, 160, 90))
-    assert max(p[0] for p in top.getdata()) > 200 and max(p[1] for p in bottom.getdata()) > 200
+    assert max(p[0] for p in top.get_flattened_data()) > 200 and max(p[1] for p in bottom.get_flattened_data()) > 200
 
 
 @pytest.mark.parametrize("s,n", [(Split(), 1), (Split("two"), 2), (Split("two", slanted=True), 2),
@@ -106,7 +106,7 @@ def test_slots_cover_the_image_once(s, n):
     for a, c in zip(areas, colours):
         x, y = split.centre(a)
         assert img.getpixel((int(x * 320), int(y * 180))) == c
-    assert EMPTY_SLOT not in set(img.getdata())
+    assert EMPTY_SLOT not in set(img.get_flattened_data())
     s.line_width, s.line_color = 0.05, "#FF00FF"
     img, _ = render_split(s, [Picture() for _ in areas], [None] * n, Layout(), 320, 180, CTX)
     for (ax, ay), (bx, by) in split.lines(s):

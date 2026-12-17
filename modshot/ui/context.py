@@ -6,7 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Signal
 
 from ..core import images as image_rules
-from ..core import locations
+from ..core import locations, shapes
 from ..core.fonts import FontResolver
 from ..core.render import RenderContext, clear_logo_cache
 from ..core.settings import Settings
@@ -51,7 +51,8 @@ class AppContext(QObject):
         self.imagesChanged.emit()
 
     def image_names(self) -> list[str]:
-        return sorted(self.images, key=str.lower)
+        """The images to choose from. The shapes' own files are left out: they're under Add shape."""
+        return sorted((n for n in self.images if n.lower() not in shapes.FILES), key=str.lower)
 
     # -- rendering ----------------------------------------------------------
     def render_ctx(self, name: str = "", fonts: FontResolver | None = None) -> RenderContext:

@@ -1,13 +1,16 @@
-"""Settings: brand kit, folders, appearance and updates."""
+"""Settings: brand kit, folders, back up, appearance and updates."""
 from __future__ import annotations
+
+from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QPushButton, QScrollArea, QTabWidget, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QMessageBox, QPushButton, QScrollArea, QTabWidget,
+                               QVBoxLayout, QWidget)
 
 from .. import VERSION
 from ..core import updates
+from .backup_section import BackupSection
 from .brand_editor import ColoursSection, LogoSection, TextSection
 from .context import AppContext
 from .dialogs import FolderRow, open_folder
@@ -64,8 +67,12 @@ class SettingsDialog(QDialog):
                                "Exports (Thumbnail_…, Preview_… and Screenshot_…) are saved here.")
         self.data = FolderRow("Shared data folder (presets and images)", ctx.data_dir,
                               "Shared with Photo Mode Overlay through its locations file.")
+        self.youtube = FolderRow("YouTube folder", s.youtube_dir,
+                                 "YouTube thumbnails (YouTube_<Name>.png) are saved here. Leave it empty to be asked "
+                                 "the first time you export one.")
         fl.addWidget(self.shots)
         fl.addWidget(self.data)
+        fl.addWidget(self.youtube)
         save = QPushButton("Save folders")
         save.clicked.connect(self._save_folders)
         fl.addWidget(save, 0, Qt.AlignLeft)
@@ -77,6 +84,11 @@ class SettingsDialog(QDialog):
         fl.addWidget(settings_folder, 0, Qt.AlignLeft)
         fl.addStretch(1)
         tabs.addTab(_scroll(inner), "Folders")
+
+        # Back up
+        self.backup = BackupSection(ctx)
+        self.backup.settingsRestored.connect(self.accept)       # the pages here still show the old settings
+        tabs.addTab(_scroll(self.backup), "Back up")
 
         # Appearance
         inner = QWidget()
@@ -115,6 +127,11 @@ class SettingsDialog(QDialog):
         lay.addWidget(buttons)
 
     def _save_folders(self):
+        youtube = self.youtube.path()
+        if youtube and not Path(youtube).is_dir():
+            QMessageBox.warning(self, "ModShot", "Please choose a YouTube folder that exists, or leave it empty.")
+            return
+        self.ctx.settings.youtube_dir = youtube
         if save_folders(self, self.ctx, self.shots.path(), self.data.path()):
             self.folder_note.setText("Saved.")
             self.logo.refresh()

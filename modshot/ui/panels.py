@@ -10,13 +10,13 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QListWidget,
-                               QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
+                               QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
 
 from ..core import guides as guide_rules
 from ..core import images as image_rules
 from ..core import layout as shared
-from ..core import styles
-from ..core.model import TONE_FIELDS, ImageLayer, Outline, TextLayer
+from ..core import shapes, styles
+from ..core.model import TONE_FIELDS, YOUTUBE, ImageLayer, Outline, TextLayer
 from .widgets import (ColorButton, Collapsible, FlowLayout, FontCombo, NumberBox, RotationRow, Segmented,
                       SliderRow, SwitchRow, ToggleSwitch, hline, label)
 
@@ -81,6 +81,11 @@ class PictureSection(Section):
         self.boost.setToolTip("A little more colour and contrast in one slider")
         self.boost.valueChanged.connect(lambda v: self._tone("boost", v / 100))
         self.add(self.boost)
+        self.spotlight = SliderRow("Spotlight", 0, 100, 0, lambda v: "off" if v == 0 else f"{v}%")
+        self.spotlight.setToolTip("Darkens the picture's edges. Drag the round handle in the picture onto your "
+                                  "subject.")
+        self.spotlight.valueChanged.connect(self._spotlight)
+        self.add(self.spotlight)
         self.advanced = Collapsible("Advanced")
         self.brightness = SliderRow("Brightness", -50, 50, 0, _signed)
         self.contrast = SliderRow("Contrast", -50, 50, 0, _signed)
@@ -93,8 +98,8 @@ class PictureSection(Section):
         self.add(self.advanced)
         row = QHBoxLayout()
         self.reset_tone = QPushButton("Reset")
-        self.reset_tone.setToolTip("Set picture boost, brightness, contrast and saturation back to their "
-                                   "defaults (unchanged picture)")
+        self.reset_tone.setToolTip("Set picture boost, spotlight, brightness, contrast and saturation back "
+                                   "to their defaults (unchanged picture)")
         self.reset_tone.clicked.connect(editor.reset_tone)
         row.addWidget(self.reset_tone)
         self.boost_all = QPushButton("Use on every image")
@@ -111,12 +116,17 @@ class PictureSection(Section):
         for key, row in (("brightness", self.brightness), ("contrast", self.contrast),
                          ("saturation", self.saturation)):
             row.set_value(int(round((getattr(pic, key) if pic else 0) * 50)))
+        self.spotlight.set_value(int(round((pic.spotlight if pic else 0) * 100)))
         self.boost_all.setVisible(self.ed.current[0] == "preview")
         self._update_reset()
 
     def _update_reset(self):
         pic = self.ed.current_picture()
-        self.reset_tone.setEnabled(bool(pic) and any(getattr(pic, k) for k in TONE_FIELDS))
+        self.reset_tone.setEnabled(bool(pic) and any(getattr(pic, k) for k in (*TONE_FIELDS, "spotlight")))
+
+    def _spotlight(self, v):
+        self._tone("spotlight", v / 100)
+        self.ed.canvas.set_spot(self.ed.spot_point())
 
     def _tone(self, key, value):
         pic = self.ed.current_picture()
@@ -323,6 +333,8 @@ def layer_title(layer, name: str) -> str:
             return f"Title · {name or 'name'}"
         first = (layer.text.strip().splitlines() or [""])[0]
         return f"Text · {first[:28] or 'empty'}"
+    if isinstance(layer, ImageLayer) and layer.shape in shapes.NAMES:
+        return f"Shape · {shapes.NAMES[layer.shape]}"
     if isinstance(layer, ImageLayer):
         return "Logo" if layer.brand_logo else f"Image · {layer.file or 'none'}"
     return f"{layer.get('type', 'Layer')} (kept, not shown)"
@@ -343,16 +355,25 @@ class LayersSection(Section):
         add_image = QPushButton("Add image")
         add_image.setToolTip("Add your logo or another image from the shared Images folder")
         add_image.clicked.connect(editor.add_image)
+        add_shape = QPushButton("Add shape")
+        add_shape.setToolTip("Add an arrow, circle, underline or map pin")
+        menu = QMenu(add_shape)
+        for key, name in shapes.NAMES.items():
+            menu.addAction(name, lambda k=key: editor.add_shape(k))
+        add_shape.setMenu(menu)
         self.remove = QPushButton("Remove")
         self.remove.setToolTip("Remove the selected layer (Delete)")
         self.remove.clicked.connect(editor.remove_selected)
-        for b in (add_text, add_image, self.remove):
+        for b in (add_text, add_image, add_shape):
             row.addWidget(b)
         self.add(row)
         row = QHBoxLayout()
-        self.front = QPushButton("Bring to front")
+        row.addWidget(self.remove)
+        self.front = QPushButton("To front")
+        self.front.setToolTip("Bring the selected layer to the front")
         self.front.clicked.connect(lambda: editor.reorder_selected(True))
-        self.back = QPushButton("Send to back")
+        self.back = QPushButton("To back")
+        self.back.setToolTip("Send the selected layer to the back")
         self.back.clicked.connect(lambda: editor.reorder_selected(False))
         row.addWidget(self.front)
         row.addWidget(self.back)
@@ -417,8 +438,8 @@ class TextSection(Section):
     def __init__(self, editor, parent=None):
         super().__init__("Text", parent)
         self.ed = editor
-        self.follow = SwitchRow("Show the mod's name", False)
-        self.follow.setToolTip("The text follows the mod's name (and the title font), so renaming updates it")
+        self.follow = SwitchRow(f"Show the {editor.NAME_OF}'s name", False)
+        self.follow.setToolTip("The text follows the name (and the title font), so renaming updates it")
         self.follow.switch.toggled.connect(self._follow)
         self.add(self.follow)
         self.text = QPlainTextEdit()
@@ -443,6 +464,22 @@ class TextSection(Section):
         self.align.changed.connect(lambda a: self._set("align", a))
         row.addWidget(self.align)
         self.add(row)
+        self.lines_switch = SwitchRow("Colour for each line", False)
+        self.lines_switch.setToolTip("Give every line of this text its own colour")
+        self.lines_switch.switch.toggled.connect(self._per_line_colours)
+        self.add(self.lines_switch)
+        self.line_row = QWidget()
+        lr = QHBoxLayout(self.line_row)
+        lr.setContentsMargins(0, 0, 0, 0)
+        self.line_cols = []
+        for n in range(MAX_LINE_COLOURS):
+            b = ColorButton("#FFFFFF", f"Colour of line {n + 1}")
+            b.setToolTip(f"Line {n + 1}")
+            b.colorChanged.connect(lambda c, n=n: self._line_colour(n, c))
+            lr.addWidget(b)
+            self.line_cols.append(b)
+        lr.addStretch(1)
+        self.add(self.line_row)
         self.size = SliderRow("Size", 20, 400, 120, _tenths)
         self.size.valueChanged.connect(lambda v: self._set("size", v / 1000))
         self.add(self.size)
@@ -546,6 +583,7 @@ class TextSection(Section):
         self.text.setEnabled(not t.follow_name)
         self.font.set_font(t.font_family, t.font_style)
         self.colour.set_color(t.color)
+        self._load_lines(t)
         self.align.set_value(t.align)
         self.size.set_value(int(round(t.size * 1000)))
         self.caps.switch.setChecked(t.all_caps)
@@ -590,6 +628,36 @@ class TextSection(Section):
         if self._loading or t is None:
             return
         setattr(t, key, value)
+        if key in ("text", "color"):
+            self._load_lines(t)
+        self._edited()
+
+    def _load_lines(self, t):
+        n = t.shown_text(self.ed.mod.name).count("\n") + 1
+        on = any(t.line_colors)
+        self.lines_switch.setVisible(n > 1)
+        self.line_row.setVisible(n > 1 and on)
+        self.lines_switch.switch.blockSignals(True)
+        self.lines_switch.switch.setChecked(on)
+        self.lines_switch.switch.blockSignals(False)
+        for i, b in enumerate(self.line_cols):
+            b.setVisible(i < n)
+            b.set_color(t.line_color(i))
+
+    def _per_line_colours(self, on):
+        t = self.layer()
+        if self._loading or t is None:
+            return
+        t.line_colors = [t.color] if on else []
+        self._load_lines(t)
+        self._edited()
+
+    def _line_colour(self, n, colour):
+        t = self.layer()
+        if self._loading or t is None:
+            return
+        t.line_colors += [""] * (n + 1 - len(t.line_colors))
+        t.line_colors[n] = colour
         self._edited()
 
     def _sub(self, part, key, value):
@@ -652,10 +720,36 @@ class ImageSection(Section):
     def __init__(self, editor, parent=None):
         super().__init__("Image", parent)
         self.ed = editor
+        self.shape_box = QWidget()
+        sl = QVBoxLayout(self.shape_box)
+        sl.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        self.shape = QComboBox()
+        self.shape.setAccessibleName("Shape")
+        for key, name in shapes.NAMES.items():
+            self.shape.addItem(name, key)
+        self.shape.activated.connect(lambda _i: self._shape(self.shape.currentData()))
+        row.addWidget(self.shape, 1)
+        row.addWidget(QLabel("Colour"))
+        self.fill = ColorButton(shapes.OWN_COLOUR, "Shape colour")
+        self.fill.colorChanged.connect(lambda c: self._set("fill", c))
+        row.addWidget(self.fill)
+        sl.addLayout(row)
+        row = QHBoxLayout()
+        for text, key in (("Flip left to right", "flip_x"), ("Flip top to bottom", "flip_y")):
+            b = QPushButton(text)
+            b.clicked.connect(lambda _=False, k=key: self._flip(k))
+            row.addWidget(b)
+        sl.addLayout(row)
+        self.add(self.shape_box)
+        self.file_box = QWidget()
+        fl = QVBoxLayout(self.file_box)
+        fl.setContentsMargins(0, 0, 0, 0)
+        self.add(self.file_box)
         self.brand = SwitchRow("Use my brand logo", True)
         self.brand.setToolTip("Always shows the logo from your brand kit, even after you change it there")
         self.brand.switch.toggled.connect(self._brand)
-        self.add(self.brand)
+        fl.addWidget(self.brand)
         row = QHBoxLayout()
         self.file = QComboBox()
         self.file.setAccessibleName("Image file")
@@ -665,7 +759,7 @@ class ImageSection(Section):
         add.setToolTip("Copy an image into the shared Images folder")
         add.clicked.connect(self._add_file)
         row.addWidget(add)
-        self.add(row)
+        fl.addLayout(row)
         self.width = SliderRow("Size", 3, 80, 20, _pct)
         self.width.valueChanged.connect(lambda v: self._set("width", v / 100))
         self.add(self.width)
@@ -693,6 +787,12 @@ class ImageSection(Section):
         if im is None:
             return
         self._loading = True
+        is_shape = im.shape in shapes.NAMES
+        self.shape_box.setVisible(is_shape)
+        self.file_box.setVisible(not is_shape)
+        if is_shape:
+            self.shape.setCurrentIndex(self.shape.findData(im.shape))
+            self.fill.set_color(im.fill)
         self.brand.switch.setChecked(im.brand_logo)
         self.file.clear()
         names = self.ed.ctx.image_names()
@@ -717,6 +817,19 @@ class ImageSection(Section):
             return
         setattr(im, key, value)
         self.ed.layout_edited()
+
+    def _shape(self, shape):
+        im = self.layer()
+        if self._loading or im is None:
+            return
+        im.file = self.ed.share_shape(shape)
+        self._set("shape", shape)
+        self.ed.sec_layers.load()
+
+    def _flip(self, key):
+        im = self.layer()
+        if im is not None:
+            self._set(key, not getattr(im, key))
 
     def _outline(self, key, value):
         im = self.layer()
@@ -804,6 +917,18 @@ class GuidesBar(QWidget):
         lay.addSpacing(14)
         for w in (m_label, self.margins, self.pct):
             lay.addWidget(w)
+        # YouTube mode only, as in Photo Mode Overlay.
+        self.zone_row = SwitchRow("Timestamp", True)
+        self.zone_row.setToolTip("Where YouTube puts the video's length. It's never in the exported image.")
+        self.zone_row.switch.toggled.connect(self._zone)
+        self.layers_row = SwitchRow("Text and images", True)
+        self.layers_row.setToolTip("Hide the text and images for a moment to see the picture. They're always "
+                                   "exported.")
+        self.layers_row.switch.toggled.connect(lambda on: self._loading or editor.show_layers(on))
+        for w in (self.zone_row, self.layers_row):
+            lay.addSpacing(10)
+            lay.addWidget(w)
+            w.setVisible(editor.FORMAT == YOUTUBE)
 
     def load(self):
         g = self.ed.ctx.settings.guides
@@ -815,7 +940,14 @@ class GuidesBar(QWidget):
         self.margins.setChecked(bool(g.get("margins")))
         self.pct.set_quiet(int(g.get("margin_pct", 5)))
         self.pct.setEnabled(bool(g.get("margins")))
+        self.zone_row.switch.setChecked(g.get("timestamp_zone", True) is not False)
+        self.layers_row.switch.setChecked(self.ed.layers_shown)
         self._loading = False
+
+    def _zone(self, on):
+        if not self._loading:
+            self.ed.ctx.settings.guides["timestamp_zone"] = on
+            self.ed.guides_edited()
 
     def _on(self, on):
         if not self._loading:
@@ -838,6 +970,8 @@ class GuidesBar(QWidget):
             self.ed.guides_edited()
 
 
+MAX_LINE_COLOURS = 6
+
 STYLE_TIPS = {
     "Clean": "Logo with a white outline; title with an outline and a soft shadow",
     "Banner": "Title on a semi-transparent band across the image, plus the logo",
@@ -856,6 +990,12 @@ def new_text_layer(editor) -> TextLayer:
                       width=float(o.get("width") or 0.003))
     return TextLayer(id="text", role="body", text="New text", font_family=b.body_family, font_style=b.body_style,
                      size=0.07, y=0.5, outline=outline)
+
+
+def new_shape_layer(editor, shape: str) -> ImageLayer:
+    w = shapes.WIDTHS[shape] * (1.6 if editor.current_aspect() == 1.0 else 1.0)
+    return ImageLayer(id="shape", file=editor.share_shape(shape), shape=shape, fill=shapes.OWN_COLOUR, width=w,
+                      outline=Outline(enabled=True, color="#FFFFFF", width=0.006))
 
 
 def new_image_layer(editor) -> ImageLayer:

@@ -1,4 +1,5 @@
-"""Mod mode: the thumbnail and previews of one mod, edited together.
+"""Mod mode: the thumbnail and previews of one mod, edited together. YouTube mode
+(youtube_editor.py) is the same editor with slots instead of a filmstrip.
 
 Everything is autosaved (no Save button). Undo and redo cover the whole mod.
 """
@@ -14,17 +15,17 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPus
 
 from ..core import exporting, library
 from ..core import layout as shared
-from ..core import projects, styles
+from ..core import projects, shapes, shotfile, styles
 from ..core.history import History
 from ..core.model import (MAX_PREVIEWS, PREVIEW, PREVIEW_ASPECT, THUMB, THUMB_ASPECT, TONE_FIELDS, Crop,
-                          ImageLayer, Layout, ModProject, TextLayer, pan_crop, zoom_crop)
-from ..core.render import make_proxy, render
+                          ImageLayer, Layout, ModProject, TextLayer, fit_crop, pan_crop, zoom_crop)
+from ..core.render import make_proxy, render, spot_in_crop
 from . import icons
 from .canvas import Canvas, box_of
 from .context import AppContext
 from .filmstrip import Filmstrip, preview_menu, with_badge
 from .panels import (GuidesBar, ImageSection, LayersSection, PictureSection, PreviewSection, StyleSection,
-                     TextSection, new_image_layer, new_text_layer)
+                     TextSection, new_image_layer, new_shape_layer, new_text_layer)
 from .shot_picker import pick_shot, pick_shots
 from .tips import MOVE_LAYER, Tip
 from .widgets import KIND_TIPS, ColorButton, FontCombo, Segmented, UndoBar, icon_tool, label, pil_to_qimage
@@ -40,19 +41,30 @@ TILE = 150          # filmstrip tile width in px
 class ModEditor(QWidget):
     closed = Signal()
     exportRequested = Signal()
+    message = Signal(str)
+    BACK, BACK_TIP = "Mods", "Back to your mods (everything is saved)"
+    PLACEHOLDER = "e.g. Pine Harbour or Garden Benches"
+    EXPORT_TIP = "Save the thumbnail, Preview Image and Screenshots to the Screenshots folder"
+    NAME_OF = "mod"                 # whose name a title shows
+    FORMAT = ""                     # "youtube" in YouTube mode
+    FIRST = ("thumb", "")           # what's selected when it opens
+    layers_shown = True
 
     def __init__(self, ctx: AppContext, parent=None):
         super().__init__(parent)
         self.ctx = ctx
         self.mod: ModProject | None = None
-        self.current: tuple[str, str] = ("thumb", "")
+        self.current: tuple[str, str] = self.FIRST
         self.sources: dict[str, tuple[Image.Image, Image.Image] | None] = {}   # path -> (proxy, small)
         self.full_sizes: dict[str, tuple[int, int]] = {}                       # path -> the screenshot's size
         self._loading_paths: set[str] = set()
+        self._failed_paths: set[str] = set()
         self.history = History()
         self._dragging = False
         self._render_size = (640, 640)
         self._tile_queue: list[tuple[str, str]] = []
+        self._designs: dict[str, dict] = {}     # shot -> its design when opened or last written
+        self._written: set[str] = set()     # shots whose layout file this session wrote
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -76,8 +88,9 @@ class ModEditor(QWidget):
         middle.addWidget(self._build_side())
         outer.addLayout(middle, 1)
 
-        self.strip = Filmstrip()
-        outer.addWidget(self.strip)
+        self.strip = self._build_strip()
+        if self.strip is not None:
+            outer.addWidget(self.strip)
 
         c = self.canvas
         c.layerMoved.connect(self._layer_moved)
@@ -88,15 +101,7 @@ class ModEditor(QWidget):
         c.selectionChanged.connect(lambda *_: self.load_panels())
         c.deleteRequested.connect(self._delete_layer)
         c.emptyClicked.connect(self.change_shot)
-        s = self.strip
-        s.selectThumb.connect(lambda: self.select(("thumb", "")))
-        s.pickThumb.connect(self._pick_thumb)
-        s.selectPreview.connect(lambda pid: self.select(("preview", pid)))
-        s.addPreview.connect(self.add_preview)
-        s.reordered.connect(self._reordered)
-        s.previewMenu.connect(self._preview_menu)
-        s.brandAllToggled.connect(self._brand_all)
-        s.removePreview.connect(self._remove_preview)
+        c.spotMoved.connect(self._spot_moved)
 
         self.render_timer = QTimer(self, singleShot=True, interval=10, timeout=self.render_now)
         self.save_timer = QTimer(self, singleShot=True, interval=700, timeout=self.save_now)
@@ -111,28 +116,37 @@ class ModEditor(QWidget):
         ctx.guidesChanged.connect(self._guides_changed)
 
     # ------------------------------------------------------------------ building
+    def _build_strip(self) -> QWidget | None:
+        s = Filmstrip()
+        s.selectThumb.connect(lambda: self.select(("thumb", "")))
+        s.pickThumb.connect(self._pick_thumb)
+        s.selectPreview.connect(lambda pid: self.select(("preview", pid)))
+        s.addPreview.connect(self.add_preview)
+        s.reordered.connect(self._reordered)
+        s.previewMenu.connect(self._preview_menu)
+        s.brandAllToggled.connect(self._brand_all)
+        s.removePreview.connect(self._remove_preview)
+        return s
+
     def _build_top_bar(self) -> QWidget:
         bar = QWidget()
         bar.setObjectName("HeaderBar")
         lay = QHBoxLayout(bar)
         lay.setContentsMargins(12, 6, 12, 6)
         lay.setSpacing(10)
-        back = QPushButton("Mods")
+        back = QPushButton(self.BACK)
         icons.set_icon(back, "chevron-left", 16)
-        back.setToolTip("Back to your mods (everything is saved)")
+        back.setToolTip(self.BACK_TIP)
         back.clicked.connect(self.close_mod)
         lay.addWidget(back)
         self.name = QLineEdit()
         self.name.setObjectName("NameField")
-        self.name.setPlaceholderText("e.g. Pine Harbour or Garden Benches")
-        self.name.setAccessibleName("Map or asset name")
+        self.name.setPlaceholderText(self.PLACEHOLDER)
+        self.name.setAccessibleName("Name")
         self.name.setMinimumWidth(200)
         self.name.editingFinished.connect(self._renamed)
         lay.addWidget(self.name, 1)
-        self.kind = Segmented([("map", "Map"), ("asset", "Asset")], "map")
-        self.kind.set_tooltips(KIND_TIPS)
-        self.kind.changed.connect(self._kind)
-        lay.addWidget(self.kind)
+        lay.addWidget(self._build_name_extra())
         lay.addWidget(QLabel("Title font"))
         self.title_font = FontCombo(self.ctx.fonts, "Title font")
         self.title_font.fontChosen.connect(self._title_font)
@@ -156,10 +170,24 @@ class ModEditor(QWidget):
         lay.addWidget(self.status)
         export = QPushButton("Export…")
         export.setObjectName("Primary")
-        export.setToolTip("Save the thumbnail, Preview Image and Screenshots to the Screenshots folder")
+        export.setToolTip(self.EXPORT_TIP)
         export.clicked.connect(self.exportRequested)
         lay.addWidget(export)
         return bar
+
+    def _build_name_extra(self) -> QWidget:
+        """What's next to the name: the Map / Asset switch."""
+        self.kind = Segmented([("map", "Map"), ("asset", "Asset")], "map")
+        self.kind.set_tooltips(KIND_TIPS)
+        self.kind.changed.connect(self._kind)
+        return self.kind
+
+    def _load_name_extra(self):
+        self.kind.set_value(self.mod.kind)
+
+    def _extra_sections(self) -> list:
+        """Side panel sections only this mode has, shown at the top."""
+        return []
 
     def _build_canvas_bar(self) -> QWidget:
         bar = QWidget()
@@ -188,8 +216,9 @@ class ModEditor(QWidget):
         self.sec_layers = LayersSection(self)
         self.sec_text = TextSection(self)
         self.sec_image = ImageSection(self)
-        for s in (self.sec_picture, self.sec_preview, self.sec_style, self.sec_layers, self.sec_text,
-                  self.sec_image):
+        self.sections = [*self._extra_sections(), self.sec_picture, self.sec_preview, self.sec_style,
+                         self.sec_layers, self.sec_text, self.sec_image]
+        for s in self.sections:
             lay.addWidget(s)
         lay.addStretch(1)
         scroll.setWidget(inner)
@@ -198,7 +227,10 @@ class ModEditor(QWidget):
     # ------------------------------------------------------------------ opening
     def open(self, mod: ModProject):
         self.mod = mod
-        self.current = ("thumb", "")
+        self._written.clear()
+        self._designs = self._design_states()
+        self._failed_paths.clear()
+        self.current = self.FIRST
         self.canvas.select(None)
         self.history.reset(mod.to_dict())
         self._load_top_bar()
@@ -209,7 +241,7 @@ class ModEditor(QWidget):
     def _load_top_bar(self):
         m = self.mod
         self.name.setText(m.name)
-        self.kind.set_value(m.kind)
+        self._load_name_extra()
         self.title_font.set_font(m.title_family, m.title_style)
         self.accent.set_color(m.accent or "#FFFFFF")
         self.no_accent.setEnabled(bool(m.accent))
@@ -227,9 +259,48 @@ class ModEditor(QWidget):
         if self.history_timer.isActive():
             self.history_timer.stop()
             self._record()
+        self.write_shots()
         if self.save_timer.isActive() or self.status.text() == "Saving…":
             self.save_timer.stop()
             self.save_now()
+
+    def shot_designs(self) -> list[tuple]:
+        """(picture, format, layout) for every picture whose shot could keep its design."""
+        m = self.mod
+        return [(m.thumb, THUMB, m.thumb_layout)] + [(p, PREVIEW, m.branded) for p in m.previews
+                                                     if p.kind == "branded"]
+
+    def _design_states(self) -> dict[str, dict]:
+        out = {}
+        for pic, _fmt, layout in self.shot_designs():
+            if pic.shot and pic.shot not in out:
+                look = {k: v for k, v in pic.to_dict().items() if k in ("crop", *shotfile.PICTURE_FIELDS)}
+                out[pic.shot] = {"name": self.mod.name, "picture": look, "layout": layout.to_dict()}
+        return out
+
+    def write_shots(self):
+        """Save edits back into the shots' own layout files (shotfile.py says when that's safe)."""
+        if self.mod is None:
+            return
+        before, self._designs = self._designs, self._design_states()
+        folder = self.ctx.screenshots_dir
+        done = set()
+        for pic, fmt, layout in self.shot_designs():
+            if pic.shot in done or self._designs.get(pic.shot) == before.get(pic.shot):
+                continue                    # not edited since it was opened or last written
+            done.add(pic.shot)
+            own = pic.own_layout or pic.shot in self._written
+            if not shotfile.may_write(pic.shot, fmt, own, folder):
+                continue
+            try:
+                wrote = shotfile.save_edits(pic.shot, pic, layout, fmt, self.mod.name, self.ctx.settings.guides)
+            except (OSError, shared.LayoutError) as exc:
+                self.message.emit(f"Your edits are saved in ModShot, but not in the shot's layout file: {exc}")
+                continue
+            if wrote:
+                self._written.add(pic.shot)
+                pic.own_layout = True
+                self.status.setText("Saving…")
 
     # ------------------------------------------------------------------ selection and lookups
     def select(self, sel: tuple[str, str]):
@@ -261,6 +332,10 @@ class ModEditor(QWidget):
 
     def current_aspect(self) -> float:
         return THUMB_ASPECT if self.current[0] == "thumb" else PREVIEW_ASPECT
+
+    def picture_aspect(self) -> float:
+        """Of the picture being edited (a split's slots aren't 16:9)."""
+        return self.current_aspect()
 
     def current_layout(self) -> Layout | None:
         if self.mod is None:
@@ -297,18 +372,19 @@ class ModEditor(QWidget):
         self.sec_layers.setVisible(lay is not None)
         self.sec_text.setVisible(isinstance(layer, TextLayer))
         self.sec_image.setVisible(isinstance(layer, ImageLayer))
-        for sec in (self.sec_picture, self.sec_preview, self.sec_style, self.sec_layers, self.sec_text,
-                    self.sec_image):
+        for sec in self.sections:
             if sec.isVisibleTo(sec.parentWidget()):
                 sec.load()
+        self.where.setText(self.where_text())
+        self.guides_bar.load()
+
+    def where_text(self) -> str:
         w, h = self.output_size()
         if self.current[0] == "thumb":
-            self.where.setText(f"Thumbnail · 1:1 · {w} × {h}")
-        else:
-            n = next((i for i, p in enumerate(self.mod.previews) if p.id == self.current[1]), 0)
-            kind = item.kind.capitalize() if item else ""
-            self.where.setText(f"{self.mod.image_label(n)} · 16:9 · {w} × {h} · {kind}")
-        self.guides_bar.load()
+            return f"Thumbnail · 1:1 · {w} × {h}"
+        item = self.current_item()
+        n = next((i for i, p in enumerate(self.mod.previews) if p.id == self.current[1]), 0)
+        return f"{self.mod.image_label(n)} · 16:9 · {w} × {h} · {item.kind.capitalize() if item else ''}"
 
     def refresh_all(self):
         self._refresh_strip()
@@ -330,12 +406,16 @@ class ModEditor(QWidget):
         """A layer or style of the current layout changed."""
         if self.mod is None:
             return
+        self._design_changed()
+        self._changed()
+
+    def _design_changed(self):
+        """Keep the thumbnail's and the Branded images' designs in step."""
         if self.current[0] == "thumb":
             styles.refresh_branded(self.mod)
         elif self.current_layout() is self.mod.branded and self.mod.branded_linked:
             self.mod.branded_linked = False
             self.sec_preview.load()
-        self._changed()
 
     def picture_edited(self):
         self._changed()
@@ -377,7 +457,7 @@ class ModEditor(QWidget):
     def _restore(self, state):
         if state is None:
             return
-        self.mod = ModProject.from_dict(state)
+        self.mod = type(self.mod).from_dict(state)
         self.canvas.select(None)
         self._load_top_bar()
         self._ensure_sources()
@@ -488,10 +568,7 @@ class ModEditor(QWidget):
         layer = lay.layers[index]
         layer.x, layer.y = x, y
         self._dragging = True
-        if self.current[0] == "thumb":
-            styles.refresh_branded(self.mod)
-        elif self.mod.branded_linked:
-            self.mod.branded_linked = False
+        self._design_changed()
         self.render_now()
 
     def _src_size(self, pic) -> tuple[int, int] | None:
@@ -502,7 +579,7 @@ class ModEditor(QWidget):
         pic = self.current_picture()
         size = self._src_size(pic)
         if size:
-            pic.crop = pan_crop(pic.crop, dx, dy, *size, self.current_aspect())
+            pic.crop = pan_crop(pic.crop, dx, dy, *size, self.picture_aspect())
             self._dragging = True
             self.render_now()
 
@@ -510,8 +587,25 @@ class ModEditor(QWidget):
         pic = self.current_picture()
         size = self._src_size(pic)
         if size:
-            pic.crop = zoom_crop(pic.crop, factor, *size, self.current_aspect(), (ax, ay))
+            pic.crop = zoom_crop(pic.crop, factor, *size, self.picture_aspect(), (ax, ay))
             self.render_now()
+
+    def _spot_moved(self, x, y):
+        pic = self.current_picture()
+        size = self._src_size(pic)
+        if size:
+            c = fit_crop(pic.crop, *size, self.picture_aspect())
+            pic.spot_x, pic.spot_y = c.x + x * c.w, c.y + y * c.h
+            self._dragging = True
+            self.render_now()
+
+    def spot_point(self) -> tuple[float, float] | None:
+        """Where the spotlight's handle is, in fractions of the crop."""
+        pic = self.current_picture()
+        size = self._src_size(pic)
+        if not size or not pic.spotlight:
+            return None
+        return spot_in_crop(pic.spot(), fit_crop(pic.crop, *size, self.picture_aspect()))
 
     def _drag_finished(self):
         self._dragging = False
@@ -533,9 +627,24 @@ class ModEditor(QWidget):
         pic = self.current_picture()
         if pic is None:
             return
+        src = self.source_or_message(pic)
+        if src is None:
+            return
+        w, h = self._render_size
+        captions = styles.captions_for(self.ctx.settings.brand, self.mod, pic) if self.current[0] == "preview" else []
+        layout = self.current_layout() or Layout()
+        img, hits = render(src[0], pic.crop, layout, w, h, self.ctx.render_ctx(self.mod.name), pic.boost, captions,
+                           fast=self._dragging, tone=pic.tone(), spot=pic.spot())
+        self.canvas.set_image(pil_to_qimage(img), hits)
+        self.canvas.set_spot(self.spot_point())
+        if self.sec_layers.isVisible():
+            self.sec_layers.update_position()
+
+    def source_or_message(self, pic):
+        """The picture's proxies, or None after saying on the canvas why there are none yet."""
         if not pic.shot:
             self.canvas.set_message("Click here to pick a screenshot")
-            return
+            return None
         src = self.sources.get(pic.shot)
         if src is None:
             if pic.shot in self._loading_paths:
@@ -543,18 +652,13 @@ class ModEditor(QWidget):
             elif not Path(pic.shot).is_file():
                 self.canvas.set_message(f"{Path(pic.shot).name} can't be found.\nClick here to pick another "
                                         f"screenshot.")
+            elif pic.shot in self._failed_paths:
+                self.canvas.set_message(f"Couldn't open {Path(pic.shot).name}.\nClick here to pick another "
+                                        f"screenshot.")
             else:
                 self._load_source(pic.shot)
                 self.canvas.set_message("Opening the screenshot…")
-            return
-        w, h = self._render_size
-        captions = styles.captions_for(self.ctx.settings.brand, self.mod, pic) if self.current[0] == "preview" else []
-        layout = self.current_layout() or Layout()
-        img, hits = render(src[0], pic.crop, layout, w, h, self.ctx.render_ctx(self.mod.name), pic.boost, captions,
-                           fast=self._dragging, tone=pic.tone())
-        self.canvas.set_image(pil_to_qimage(img), hits)
-        if self.sec_layers.isVisible():
-            self.sec_layers.update_position()
+        return src
 
     def _schedule_visuals(self):
         self.render_timer.start()
@@ -562,7 +666,7 @@ class ModEditor(QWidget):
 
     def _brand_changed(self):
         if self.mod is not None:
-            for lay in (self.mod.thumb_layout, self.mod.branded):
+            for lay in self.mod.layouts():
                 styles.apply_logo_change(lay, self.ctx.settings.brand)
         self._schedule_visuals()
 
@@ -570,7 +674,7 @@ class ModEditor(QWidget):
     def _ensure_sources(self):
         if self.mod is None:
             return
-        wanted = {self.mod.thumb.shot} | {p.shot for p in self.mod.previews}
+        wanted = {p.shot for p in self.mod.pictures()}
         wanted.discard("")
         for path in wanted:
             if path not in self.sources and path not in self._loading_paths and Path(path).is_file():
@@ -591,9 +695,8 @@ class ModEditor(QWidget):
 
     def _source_failed(self, path, msg):
         self._loading_paths.discard(path)
-        pic = self.current_picture()
-        if pic and pic.shot == path:
-            self.canvas.set_message(f"Couldn't open {Path(path).name}:\n{msg}")
+        self._failed_paths.add(path)
+        self.render_timer.start()
 
     # ------------------------------------------------------------------ filmstrip tiles
     def _queue_tiles(self):
@@ -623,7 +726,7 @@ class ModEditor(QWidget):
             img = Image.new("RGB", (w, h), (90, 94, 100))
         else:
             img, _ = render(src[1], pic.crop, lay, w * 2, h * 2, self.ctx.render_ctx(self.mod.name), pic.boost,
-                            caps, fast=True, tone=pic.tone())
+                            caps, fast=True, tone=pic.tone(), spot=pic.spot())
             img = img.resize((w, h), Image.BILINEAR)
         if kind == "thumb":
             if pic.shot:
@@ -637,13 +740,17 @@ class ModEditor(QWidget):
         pic = self.current_picture()
         if pic is None:
             return
-        path = pick_shot(self.ctx, self, "Pick the thumbnail's screenshot" if self.current[0] == "thumb"
-                         else "Pick this image's screenshot")
+        path = pick_shot(self.ctx, self, self.pick_title())
         if path:
             pic.shot = path
             pic.crop = Crop()
+            pic.spot_x = pic.spot_y = -1.0
+            pic.own_layout = False
             self._ensure_sources()
             self.structure_edited()
+
+    def pick_title(self) -> str:
+        return "Pick the thumbnail's screenshot" if self.current[0] == "thumb" else "Pick this image's screenshot"
 
     def use_shot(self, shot, role: str, use_layout: bool):
         """A shot opened from Library goes into this mod, as one undo step."""
@@ -652,6 +759,11 @@ class ModEditor(QWidget):
         added = library.add_to_mod(self.mod, shot, role, use_layout)
         if added is None:
             return
+        for path, state in self._design_states().items():      # as it came, so nothing to write back yet
+            if path == shot.path:
+                self._designs[path] = state
+        if use_layout and role == PREVIEW:
+            self._written -= {p.shot for p in self.mod.previews[:-1]}     # they no longer own the shared design
         self.canvas.select(None)
         self.current = ("preview", added) if added else ("thumb", "")
         self._ensure_sources()
@@ -674,6 +786,7 @@ class ModEditor(QWidget):
         if pic is not None:
             for k in TONE_FIELDS:
                 setattr(pic, k, 0.0)
+            pic.spotlight, pic.spot_x, pic.spot_y = 0.0, -1.0, -1.0
             self.load_panels()
             self.picture_edited()
 
@@ -808,6 +921,22 @@ class ModEditor(QWidget):
         self.layout_edited()
         self.canvas.select(("image", len(lay.layers) - 1))
         self.structure_edited()
+
+    def add_shape(self, shape: str):
+        lay = self.current_layout()
+        if lay is None:
+            return
+        lay.layers.append(new_shape_layer(self, shape))
+        self.layout_edited()
+        self.canvas.select(("image", len(lay.layers) - 1))
+        self.structure_edited()
+
+    def share_shape(self, shape: str) -> str:
+        """The shape's file name; its picture goes into the shared Images folder for Photo Mode Overlay."""
+        try:
+            return shapes.share(shape, self.ctx.data_dir) if self.ctx.data_dir else shapes.file_name(shape)
+        except OSError:
+            return shapes.file_name(shape)          # ModShot draws it without the file
 
     def remove_selected(self):
         i = self.selected_index()

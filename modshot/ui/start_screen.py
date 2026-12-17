@@ -1,4 +1,4 @@
-"""The start screen: New Mod, and recent mods to reopen."""
+"""The start screens: New Mod and New YouTube thumbnail, each with recent ones to reopen."""
 from __future__ import annotations
 
 import os
@@ -8,9 +8,8 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox,
                                QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
-from ..core import files, projects, recycle
+from ..core import files, projects, recycle, youtube
 from ..core.fonts import pick_default, split_key
-from ..core.model import ModProject
 from ..core.settings import cache_dir
 from .context import AppContext
 from .widgets import KIND_TIPS, FontCombo, Segmented, label, pil_to_pixmap
@@ -20,7 +19,11 @@ NAME_PLACEHOLDER = "e.g. Pine Harbour or Garden Benches"
 
 
 class NewModCard(QFrame):
-    created = Signal(object)          # ModProject
+    created = Signal(object)          # the new project
+    TITLE = "New Mod"
+    TEXT = "One mod makes its PDX Mods thumbnail and preview images together."
+    PLACEHOLDER, SAMPLE = NAME_PLACEHOLDER, "Pine Harbour"
+    FONT_NOTE = "Picked fresh for each map or asset."
 
     def __init__(self, ctx: AppContext, parent=None):
         super().__init__(parent)
@@ -29,24 +32,21 @@ class NewModCard(QFrame):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 16, 18, 18)
         lay.setSpacing(10)
-        title = QLabel("New Mod")
+        title = QLabel(self.TITLE)
         title.setObjectName("StepTitle")
         title.setStyleSheet("font-size: 13pt;")
         lay.addWidget(title)
-        lay.addWidget(label("One mod makes its PDX Mods thumbnail and preview images together.",
-                            muted=True, wrap=True))
+        lay.addWidget(label(self.TEXT, muted=True, wrap=True))
         lay.addWidget(label("Name", field=True))
         self.name = QLineEdit()
         self.name.setObjectName("NameField")
-        self.name.setPlaceholderText(NAME_PLACEHOLDER)
-        self.name.setAccessibleName("Map or asset name")
+        self.name.setPlaceholderText(self.PLACEHOLDER)
+        self.name.setAccessibleName("Name")
         self.name.returnPressed.connect(self._create)
         lay.addWidget(self.name)
-        self.kind = Segmented([("map", "Map"), ("asset", "Asset")], "map")
-        self.kind.set_tooltips(KIND_TIPS)
-        lay.addWidget(self.kind)
+        lay.addWidget(self._extra())
         lay.addWidget(label("Title font", field=True))
-        lay.addWidget(label("Picked fresh for each map or asset.", muted=True))
+        lay.addWidget(label(self.FONT_NOTE, muted=True))
         self.font = FontCombo(ctx.fonts, "Title font")
         default = pick_default(ctx.fonts.fonts)
         self.font.set_font(*split_key(ctx.fonts.fonts, default))
@@ -63,6 +63,17 @@ class NewModCard(QFrame):
         lay.addWidget(create)
         self._sample()
 
+    def _extra(self) -> QWidget:
+        self.kind = Segmented([("map", "Map"), ("asset", "Asset")], "map")
+        self.kind.set_tooltips(KIND_TIPS)
+        return self.kind
+
+    def refresh(self):
+        """The screen is about to show."""
+
+    def _make(self, name: str, family: str, style: str):
+        return projects.create(name, self.kind.value(), self.ctx.settings.brand, family, style)
+
     def _font_choice(self) -> tuple[str, str]:
         key = self.font.currentText()
         if key in self.ctx.fonts.fonts:
@@ -76,23 +87,47 @@ class NewModCard(QFrame):
         f.setStyleName(style)
         f.setPointSize(22)
         self.sample.setFont(f)
-        self.sample.setText(self.name.text().strip() or "Pine Harbour")
+        self.sample.setText(self.name.text().strip() or self.SAMPLE)
 
     def _create(self):
         name = self.name.text().strip()
         if not name:
             self.name.setFocus()
-            self.name.setPlaceholderText("Type a name first, " + NAME_PLACEHOLDER)
+            self.name.setPlaceholderText("Type a name first, " + self.PLACEHOLDER)
             return
         family, style = self._font_choice()
-        mod = projects.create(name, self.kind.value(), self.ctx.settings.brand, family, style)
+        mod = self._make(name, family, style)
         try:
             projects.save(mod)
         except (OSError, projects.ProjectError) as exc:
-            QMessageBox.warning(self, "ModShot", f"Couldn't save the new mod:\n{exc}")
+            QMessageBox.warning(self, "ModShot", f"Couldn't save it:\n{exc}")
             return
         self.name.clear()
         self.created.emit(mod)
+
+
+class NewYouTubeCard(NewModCard):
+    TITLE = "New YouTube thumbnail"
+    TEXT = "Starts from your brand kit. You can also open any YouTube shot from Library."
+    PLACEHOLDER, SAMPLE = "e.g. Building a harbour", "Building a harbour"
+    FONT_NOTE = "For this thumbnail's title."
+
+    def _extra(self) -> QWidget:
+        from .youtube_editor import TitleStyleCombo
+        self.title_style = TitleStyleCombo()
+        self.title_style.modChosen.connect(self._borrow)
+        return self.title_style
+
+    def refresh(self):
+        self.title_style.fill()
+
+    def _borrow(self, mod):
+        self.name.setText(mod.name)
+        self.font.set_font(mod.title_family, mod.title_style)
+        self._sample()
+
+    def _make(self, name, family, style):
+        return youtube.create(name, self.ctx.settings.brand, family, style)
 
 
 class RecentCard(QFrame):
@@ -121,13 +156,14 @@ class RecentCard(QFrame):
         elif recent.status == "broken":
             detail = "Can't be read"
         else:
-            detail = f"{'Asset' if recent.kind == 'asset' else 'Map'} · edited {files.ago(recent.modified)}"
+            kind = {"asset": "Asset · ", "youtube": ""}.get(recent.kind, "Map · ")
+            detail = kind + ("edited " if kind else "Edited ") + files.ago(recent.modified)
         texts.addWidget(label(detail, muted=True))
         lay.addLayout(texts, 1)
         from . import icons
         more = QPushButton()
         icons.set_icon(more, "more", 18)
-        more.setToolTip("Rename or move this mod to the Recycle Bin")
+        more.setToolTip("Rename, or move to the Recycle Bin")
         more.setObjectName("IconButton")
         more.setAccessibleName(f"More for {recent.name}")
         more.setFixedSize(36, 36)
@@ -141,7 +177,11 @@ class RecentCard(QFrame):
 
 
 class StartScreen(QWidget):
-    openProject = Signal(object)       # ModProject
+    openProject = Signal(object)       # ModProject or YouTubeProject
+    CARD = NewModCard
+    FOLDER = projects.MODS
+    NOUN, HEADING = "mod", "RECENT MODS"
+    EMPTY = "Your mods appear here. Start with New Mod."
 
     def __init__(self, ctx: AppContext, parent=None):
         super().__init__(parent)
@@ -149,7 +189,7 @@ class StartScreen(QWidget):
         outer = QHBoxLayout(self)
         outer.setContentsMargins(32, 28, 32, 28)
         outer.setSpacing(28)
-        self.new_card = NewModCard(ctx)
+        self.new_card = self.CARD(ctx)
         self.new_card.setFixedWidth(380)
         self.new_card.created.connect(self.openProject)
         left = QVBoxLayout()
@@ -158,7 +198,7 @@ class StartScreen(QWidget):
         outer.addLayout(left)
 
         right = QVBoxLayout()
-        right.addWidget(label("RECENT MODS", section=True))
+        right.addWidget(label(self.HEADING, section=True))
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QScrollArea.NoFrame)
@@ -178,9 +218,10 @@ class StartScreen(QWidget):
             if w:
                 w.deleteLater()
         self._cards.clear()
-        recents = projects.list_recent()
+        self.new_card.refresh()
+        recents = projects.list_recent(kind=self.FOLDER)
         if not recents:
-            self.list_layout.addWidget(label("Your mods appear here. Start with New Mod.", muted=True))
+            self.list_layout.addWidget(label(self.EMPTY, muted=True))
         for r in recents:
             card = RecentCard(r)
             card.opened.connect(self._open)
@@ -228,7 +269,7 @@ class StartScreen(QWidget):
         menu.exec(pos)
 
     def _rename(self, r: projects.Recent):
-        name, ok = QInputDialog.getText(self, "Rename mod", "Name", text=r.name)
+        name, ok = QInputDialog.getText(self, f"Rename {self.NOUN}", "Name", text=r.name)
         if not ok or not name.strip():
             return
         try:
@@ -243,8 +284,8 @@ class StartScreen(QWidget):
     def _recycle(self, r: projects.Recent):
         answer = QMessageBox.question(
             self, "Move to Recycle Bin",
-            f"Move the mod “{r.name}” to the Recycle Bin?\n\nIts screenshots and exported images stay "
-            f"where they are. You can restore the mod from the Recycle Bin.")
+            f"Move the {self.NOUN} “{r.name}” to the Recycle Bin?\n\nIts screenshots and exported images stay "
+            f"where they are. You can restore the {self.NOUN} from the Recycle Bin.")
         if answer != QMessageBox.Yes:
             return
         try:
@@ -252,3 +293,10 @@ class StartScreen(QWidget):
         except recycle.RecycleError as exc:
             QMessageBox.warning(self, "ModShot", str(exc))
         self.refresh()
+
+
+class YouTubeScreen(StartScreen):
+    CARD = NewYouTubeCard
+    FOLDER = projects.YOUTUBE_DIR
+    NOUN, HEADING = "thumbnail", "RECENT YOUTUBE THUMBNAILS"
+    EMPTY = "Your YouTube thumbnails appear here. Make one on the left, or open a YouTube shot from Library."

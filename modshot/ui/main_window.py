@@ -1,16 +1,19 @@
-"""The main window: a header bar, the update banner, and the screens (Mods,
-Library and the Mod editor) in a stack."""
+"""The main window: a header bar, the update banner, and the screens (Mods, YouTube,
+Library and the two editors) in a stack."""
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPushButton,
-                               QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QInputDialog, QLabel, QMainWindow, QMessageBox,
+                               QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import APP_NAME
-from ..core import library, projects, updates
+from ..core import library, projects, shotfile, updates, youtube
+from ..core.fonts import pick_default, split_key
+from ..core.model import YOUTUBE, YouTubeProject
 from .context import AppContext
 from .settings_dialog import SettingsDialog
 from . import theme
@@ -69,6 +72,7 @@ class MainWindow(QMainWindow):
         self.tabs = {}
         self.header_slot.addSpacing(16)
         for key, text, tip, go in (("mods", "Mods", "Make a mod's thumbnail and images", self.go_mods),
+                                   ("youtube", "YouTube", "Make a YouTube thumbnail", self.go_youtube),
                                    ("library", "Library", "Your screenshots", self.go_library)):
             b = QPushButton(text)
             b.setObjectName("TabButton")
@@ -111,37 +115,108 @@ class MainWindow(QMainWindow):
         self.editor = ModEditor(self.ctx)
         self.editor.closed.connect(self.show_start)
         self.editor.exportRequested.connect(self.open_export)
+        self.editor.message.connect(self._say)
         self.stack.addWidget(self.editor)
+
+        from .start_screen import YouTubeScreen
+        self.youtube_start = YouTubeScreen(self.ctx)
+        self.youtube_start.openProject.connect(self.open_project)
+        self.stack.addWidget(self.youtube_start)
+
+        from .youtube_editor import YouTubeEditor
+        self.youtube_editor = YouTubeEditor(self.ctx)
+        self.youtube_editor.closed.connect(self.show_youtube_start)
+        self.youtube_editor.exportRequested.connect(self.open_youtube_export)
+        self.youtube_editor.message.connect(self._say)
+        self.stack.addWidget(self.youtube_editor)
 
         from .library_screen import LibraryScreen
         self.library = LibraryScreen(self.ctx)
         self.library.openShot.connect(self.open_shot)
-        self.library.message.connect(lambda text: self.toast.show_message(text, seconds=5.0))
+        self.library.useInMod.connect(self.use_in_mod)
+        self.library.newShot.connect(self.new_shot)
+        self.library.message.connect(self._say)
         self.stack.addWidget(self.library)
         self.stack.currentChanged.connect(self._sync_tabs)
         self._sync_tabs()
 
     def _sync_tabs(self, *_):
-        in_library = self.stack.currentWidget() is self.library
-        self.tabs["library"].setChecked(in_library)
-        self.tabs["mods"].setChecked(not in_library)
+        now = self.stack.currentWidget()
+        tab = ("library" if now is self.library else
+               "youtube" if now in (self.youtube_start, self.youtube_editor) else "mods")
+        for key, button in self.tabs.items():
+            button.setChecked(key == tab)
+
+    def _say(self, text: str):
+        self.toast.show_message(text, seconds=5.0)
+
+    def _close_editor(self):
+        """Save and close whatever is open."""
+        for ed in (self.editor, self.youtube_editor):
+            if ed.mod is not None:
+                ed.close_mod()
 
     def go_mods(self):
-        if self.stack.currentWidget() is self.editor:
-            self.editor.close_mod()             # saves, then shows the start screen
-        else:
-            self.show_start()
+        self._close_editor()
+        self.show_start()
+        self._sync_tabs()
+
+    def go_youtube(self):
+        self._close_editor()
+        self.show_youtube_start()
         self._sync_tabs()
 
     def go_library(self):
-        if self.stack.currentWidget() is self.editor:
-            self.editor.close_mod()
+        self._close_editor()
         self.stack.setCurrentWidget(self.library)
         self.setWindowTitle(f"Library · {APP_NAME}")
         self._sync_tabs()
 
     def open_shot(self, path: str):
-        """A shot from Library: ask which mod it goes in, then open that mod with it."""
+        """A shot from Library, in the mode it was taken for."""
+        if library.shot_format(Path(path).name)[0] == YOUTUBE:
+            self.open_youtube_shot(path)
+        else:
+            self.use_in_mod(path)
+
+    def open_youtube_shot(self, path: str):
+        """The YouTube thumbnail already made from this shot, or a new one with its layout."""
+        found = projects.youtube_with_shot(path)
+        try:
+            if found is not None:
+                yt = projects.load(found)
+            else:
+                shot = library.read_shot(path, self.ctx.settings.brand.logo_file)
+                fonts = self.ctx.fonts.fonts
+                yt = youtube.create(shot.name or "Untitled", self.ctx.settings.brand,
+                                    *(shot.title_font or split_key(fonts, pick_default(fonts))))
+                youtube.use_shot(yt, shot)
+                projects.save(yt)
+                if shot.problem:
+                    self._say(shot.problem)
+        except (OSError, projects.ProjectError) as exc:
+            QMessageBox.warning(self, "ModShot", str(exc))
+            return
+        self.open_project(yt)
+
+    def new_shot(self, path: str, fmt: str):
+        """Make a new shot of a format from any screenshot (the original stays as it is)."""
+        name, ok = QInputDialog.getText(self, "Send to YouTube" if fmt == YOUTUBE else "New shot", "Name",
+                                        text=library.read_shot(path).name)
+        if ok:
+            run_job(shotfile.make_shot, path, self.ctx.screenshots_dir, fmt, name.strip(), self.ctx.settings.guides,
+                    done=lambda png: self._shot_made(str(png), fmt),
+                    failed=lambda msg: QMessageBox.warning(self, "ModShot", f"Couldn't make the shot:\n{msg}"))
+
+    def _shot_made(self, png: str, fmt: str):
+        if fmt == YOUTUBE:
+            self.open_youtube_shot(png)
+        else:
+            self.library.show_shot(png)
+            self._say(f"Made {Path(png).name}.")
+
+    def use_in_mod(self, path: str):
+        """Ask which mod the shot goes in, then open that mod with it."""
         from .open_shot import OpenShotDialog
         dlg = OpenShotDialog(self.ctx, path, self)
         if dlg.exec():
@@ -164,32 +239,50 @@ class MainWindow(QMainWindow):
             self.editor.use_shot(shot, role, use_layout)
 
     def open_project(self, mod):
-        self.editor.open(mod)
-        self.stack.setCurrentWidget(self.editor)
+        self._close_editor()
+        ed = self.youtube_editor if isinstance(mod, YouTubeProject) else self.editor
+        ed.open(mod)
+        self.stack.setCurrentWidget(ed)
         self.setWindowTitle(f"{mod.name} · {APP_NAME}")
+
+    def show_youtube_start(self):
+        self.youtube_start.refresh()
+        self.stack.setCurrentWidget(self.youtube_start)
+        self.setWindowTitle(f"YouTube · {APP_NAME}")
 
     def show_start(self):
         self.start.refresh()
         self.stack.setCurrentWidget(self.start)
         self.setWindowTitle(APP_NAME)
 
+    def open_youtube_export(self):
+        from .youtube_export import YouTubeExportDialog
+        yt = self.youtube_editor.mod
+        if yt is None:
+            return
+        self.youtube_editor.flush()
+        dlg = YouTubeExportDialog(self.ctx, yt, self.youtube_editor.picture_edited, self)
+        if dlg.exec() and dlg.result_info:
+            self._exported(dlg, self.ctx.settings.youtube_dir)
+
     def open_export(self):
-        from .dialogs import open_folder
         from .export_sheet import ExportDialog
         mod = self.editor.mod
         if mod is None:
             return
         self.editor.flush()
         dlg = ExportDialog(self.ctx, mod, self.editor.picture_edited, self)
-        if not dlg.exec() or not dlg.result_info:
-            return
+        if dlg.exec() and dlg.result_info:
+            self._exported(dlg, self.ctx.screenshots_dir)
+
+    def _exported(self, dlg, folder: str):
+        from .dialogs import open_folder
         written, recycled = dlg.result_info
         self.library.mark_used(dlg.used_shots)
         text = f"Exported {len(written)} image{'s' if len(written) != 1 else ''}."
         if recycled:
             text += (f" {len(recycled)} old file{'s' if len(recycled) != 1 else ''} replaced: "
                      f"{'it' if len(recycled) == 1 else 'they'} can be restored from the Recycle Bin.")
-        folder = self.ctx.screenshots_dir
         self.toast.show_message(text, "Open folder", lambda: open_folder(folder))
 
     def resizeEvent(self, e):
@@ -220,8 +313,9 @@ class MainWindow(QMainWindow):
             self.banner.show_update(res["version"], res["url"])
 
     def closeEvent(self, e):
-        if self.stack.currentWidget() is self.editor:
-            self.editor.flush()
+        for ed in (self.editor, self.youtube_editor):
+            if ed.mod is not None:
+                ed.flush()
         self.ctx.settings.window_geometry = bytes(self.saveGeometry().toBase64()).decode()
         self.ctx.save()
         super().closeEvent(e)

@@ -32,9 +32,6 @@ class OpenShotDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.setSpacing(10)
         lay.addWidget(label(Path(path).name, field=True, wrap=True))
-        if self.shot.format == library.YOUTUBE:
-            lay.addWidget(label("YouTube thumbnails arrive in the next phase. Until then you can use this shot "
-                                "in a mod.", muted=True, wrap=True))
         if self.shot.problem:
             lay.addWidget(label(self.shot.problem, muted=True, wrap=True))
 

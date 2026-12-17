@@ -17,6 +17,7 @@ from ..core import guides as guide_rules
 from ..core.render import Hit
 
 SNAP_PX = 7           # snap distance, in screen pixels
+SPOT_PX = 15          # size of the spotlight's handle
 SNAP_COLOUR = QColor("#ff5ad1")
 MEASURE_COLOUR = QColor("#33b6ff")
 
@@ -63,6 +64,9 @@ class Canvas(QWidget):
     selectionChanged = Signal(str, int)           # kind ("" = nothing), index
     deleteRequested = Signal(str, int)
     emptyClicked = Signal()                       # clicked with no picture shown
+    pictureGrabbed = Signal(float, float)         # the mouse went down on the picture, x, y
+    pictureClicked = Signal(float, float)         # and came up again without moving
+    spotMoved = Signal(float, float)              # the spotlight's handle was dragged to x, y
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -87,6 +91,10 @@ class Canvas(QWidget):
         self._guides = dict(guide_rules.DEFAULTS)
         self._selected: tuple[str, int] | None = None
         self.locked_kinds = {"caption"}            # can be selected but not dragged
+        self._spot: tuple[float, float] | None = None        # the spotlight's point
+        self._zone: tuple[float, float] | None = None        # timestamp zone: width, height
+        self._area: list | None = None                       # outline of the slot being edited
+        self._notes: list[tuple[float, float, float, str]] = []      # x, y, width, text in empty slots
 
     # -- state ------------------------------------------------------------
     def set_accent(self, color: str):
@@ -109,6 +117,29 @@ class Canvas(QWidget):
     def set_guides(self, guides: dict):
         self._guides = dict(guides)
         self.update()
+
+    def set_spot(self, spot: tuple[float, float] | None):
+        self._spot = spot
+        self.update()
+
+    def set_timestamp_zone(self, zone: tuple[float, float] | None):
+        self._zone = zone
+        self.update()
+
+    def set_slots(self, area: list | None, notes: list):
+        """The slot being edited (a polygon), and what to say in slots with no picture."""
+        self._area, self._notes = area, notes
+        self.update()
+
+    def _at(self, x: float, y: float) -> QPointF:
+        r = self.image_rect()
+        return QPointF(r.left() + x * r.width(), r.top() + y * r.height())
+
+    def _on_spot(self, pos: QPointF) -> bool:
+        if self._spot is None:
+            return False
+        d = pos - self._at(*self._spot)
+        return d.x() ** 2 + d.y() ** 2 <= SPOT_PX ** 2
 
     def set_message(self, text: str):
         self._message = text
@@ -187,8 +218,15 @@ class Canvas(QWidget):
         p.drawImage(r, self._img)
         p.save()
         p.setClipRect(r)
+        self._paint_notes(p, r)
+        self._paint_zone(p, r)
         self._paint_guides(p, r)
+        if self._area:
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(self._accent, 4))         # half of it is outside the clip on the image's edge
+            p.drawPolygon(QPolygonF([self._at(x, y) for x, y in self._area]))
         p.restore()
+        self._paint_spot(p)
 
         target = None
         if self._drag and self._drag[0] == "layer":
@@ -268,6 +306,40 @@ class Canvas(QWidget):
             p.drawText(box, Qt.AlignCenter, text)
         p.restore()
 
+    def _paint_notes(self, p: QPainter, r: QRectF):
+        for x, y, w, text in self._notes:
+            c, half = self._at(x, y), w * r.width() / 2 - 10
+            p.setPen(QPen(QColor("#c4c8ce"), 2, Qt.SolidLine, Qt.RoundCap))
+            p.drawLine(c + QPointF(-11, -18), c + QPointF(11, -18))
+            p.drawLine(c + QPointF(0, -29), c + QPointF(0, -7))
+            p.drawText(QRectF(c.x() - half, c.y() + 2, half * 2, 80), Qt.AlignHCenter | Qt.TextWordWrap, text)
+
+    def _paint_zone(self, p: QPainter, r: QRectF):
+        """YouTube's video length badge, like Photo Mode Overlay's (shared formats doc)."""
+        if self._zone is None:
+            return
+        w, h = self._zone[0] * r.width(), self._zone[1] * r.height()
+        box = QRectF(r.right() - w, r.bottom() - h, w, h)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#FF0000"))
+        p.drawRoundedRect(box, 0.22 * h, 0.22 * h)
+        f = QFont(p.font())
+        f.setPixelSize(max(6, int(h * 0.5)))
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(QColor("#ffffff"))
+        p.drawText(box, Qt.AlignCenter, "00:00")
+
+    def _paint_spot(self, p: QPainter):
+        if self._spot is None:
+            return
+        c = self._at(*self._spot)
+        for colour, width in ((QColor(0, 0, 0, 170), 4.5), (QColor("#ffffff"), 2)):
+            p.setPen(QPen(colour, width))
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(c, SPOT_PX - 3, SPOT_PX - 3)
+            p.drawEllipse(c, 1.5, 1.5)
+
     def _paint_guides(self, p: QPainter, r: QRectF):
         """Guides and margins, PMO style: 2 px solid lines, not scaled with the image."""
         g = self._guides
@@ -311,8 +383,12 @@ class Canvas(QWidget):
             self.emptyClicked.emit()
             return
         x, y = self._to_rel(e.position())
-        hit = self._hit_at(x, y)
         self.setFocus()
+        if self._on_spot(e.position()):
+            self._drag = ("spot",)
+            self.setCursor(Qt.ClosedHandCursor)
+            return
+        hit = self._hit_at(x, y)
         self.select((hit.kind, hit.index) if hit else None)
         if hit and hit.kind not in self.locked_kinds:
             x0, y0, x1, y1 = box_of(hit)
@@ -322,7 +398,9 @@ class Canvas(QWidget):
             self.layerGrabbed.emit()
         elif not hit:
             self._drag = ("pan", e.position())
+            self._pressed = e.position()
             self.setCursor(Qt.SizeAllCursor)
+            self.pictureGrabbed.emit(x, y)
 
     def snap_position(self, cx: float, cy: float, box) -> tuple[float, float]:
         """Snap a dragged layer's anchor (cx, cy). Sets what to draw: snap lines and
@@ -359,14 +437,23 @@ class Canvas(QWidget):
     def mouseMoveEvent(self, e):
         x, y = self._to_rel(e.position())
         if not self._drag:
+            if self._on_spot(e.position()):
+                self._hover = None
+                self.setCursor(Qt.OpenHandCursor)
+                self.update()
+                return
             hit = self._hit_at(x, y) if self._img is not None else None
+            if hit is None and self._hover is None:
+                self.setCursor(Qt.ArrowCursor)
             if hit is not self._hover:
                 self._hover = hit
                 movable = hit is not None and hit.kind not in self.locked_kinds
                 self.setCursor(Qt.OpenHandCursor if movable else Qt.ArrowCursor)
                 self.update()
             return
-        if self._drag[0] == "layer":
+        if self._drag[0] == "spot":
+            self.spotMoved.emit(min(max(x, 0.0), 1.0), min(max(y, 0.0), 1.0))
+        elif self._drag[0] == "layer":
             _, kind, index, gx, gy, box = self._drag
             cx, cy = x - gx, y - gy
             if e.modifiers() & Qt.AltModifier:          # Alt: no snapping
@@ -385,12 +472,15 @@ class Canvas(QWidget):
 
     def mouseReleaseEvent(self, e):
         if self._drag:
+            clicked = self._drag[0] == "pan" and (e.position() - self._pressed).manhattanLength() < 4
             self._drag = None
             self._snapped = (None, None)
             self._equal = False
             self.setCursor(Qt.ArrowCursor)
             self.dragFinished.emit()
             self.update()
+            if clicked:
+                self.pictureClicked.emit(*self._to_rel(e.position()))
 
     def leaveEvent(self, e):
         if self._hover and not self._drag:
