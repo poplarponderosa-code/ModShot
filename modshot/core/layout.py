@@ -1,7 +1,7 @@
 """Layout and preset files shared with Photo Mode Overlay.
 
-Phase 1 reads and writes presets (`format_version` 1) in the shared Presets
-folder. Fields ModShot doesn't know are kept on re-save, at the file level and
+Presets (`format_version` 1) are in the shared Presets folder; a shot's own layout
+file (`format_version` 2) sits next to it, see shotfile.py. Fields ModShot doesn't know are kept on re-save, at the file level and
 inside each layer. ModShot-only fields (letter spacing, ALL CAPS, banner
 details, border) are written for PMO to keep; ModShot's internal fields
 (`role`, `brand_logo`) never leave its own project files.
@@ -17,11 +17,11 @@ from .. import APP_NAME, VERSION
 from . import files
 from .fonts import FontResolver
 from .locations import presets_dir
-from .model import (INTERNAL_FIELDS, PREVIEW, THUMB, Border, ImageLayer, Layout, TextLayer)
+from .model import (INTERNAL_FIELDS, PREVIEW, THUMB, YOUTUBE, Border, ImageLayer, Layout, TextLayer)
 
 FORMAT_VERSION = 1          # presets
-LAYOUT_VERSION = 2          # newest layout file ModShot reads; writing them arrives in Phase 3
-FORMATS = (THUMB, PREVIEW, "youtube")
+LAYOUT_VERSION = 2          # layout files (shotfile.py writes them)
+FORMATS = (THUMB, PREVIEW, YOUTUBE)
 # YouTube's video length badge: bottom-right corner, (width, height) as fractions of the image.
 TIMESTAMP_ZONE = (0.12, 0.12)
 DEFAULT_GUIDES = {"thirds": True, "centre": False, "safe_margin": False, "safe_margin_pct": 5,
@@ -56,7 +56,7 @@ def load(path: str | Path, newest: int = FORMAT_VERSION) -> dict:
     return data
 
 
-def save(path: str | Path, doc: dict) -> None:
+def save(path: str | Path, doc: dict, newest: int = FORMAT_VERSION) -> None:
     """Write safely: <name>.tmp first, then rename over the real file. A file made
     by a newer version is never replaced."""
     path = Path(path)
@@ -65,7 +65,7 @@ def save(path: str | Path, doc: dict) -> None:
             old = json.loads(path.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             old = None
-        if isinstance(old, dict) and _too_new(old):
+        if isinstance(old, dict) and _too_new(old, newest):
             raise LayoutError(TOO_NEW.format(name=path.name))
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -156,8 +156,15 @@ def layers_to_doc(layout: Layout, for_preset: bool) -> list:
         d = layer.to_dict()
         for key in INTERNAL_FIELDS:
             d.pop(key, None)
+        if isinstance(layer, ImageLayer) and not layer.shape:
+            for key in ("shape", "fill", "flip_x", "flip_y"):       # only shapes have these
+                d.pop(key)
+        elif isinstance(layer, TextLayer) and not any(layer.line_colors):
+            d.pop("line_colors")
         if isinstance(layer, TextLayer) and for_preset and layer.follow_name:
             d["text"] = ""
+        elif isinstance(layer, TextLayer) and not for_preset and not layer.text.strip():
+            continue                            # like PMO: no empty text in a layout file
         out.append(d)
     return out
 

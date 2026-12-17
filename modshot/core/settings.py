@@ -50,6 +50,7 @@ class Settings(Record):
     text_outline: dict = field(default_factory=lambda: dict(TEXT_OUTLINE_DEFAULT))   # last used, for new text
     tips_seen: list = field(default_factory=list)   # one-time tips answered with "Got it"
     backup_dir: str = ""             # where Library backs screenshots up to
+    youtube_dir: str = ""            # where YouTube thumbnails are exported
     library_view: str = "large"      # like picker_view, for Library
     hide_exports: bool = False       # Library's switch
     picker_view: str = "large"       # Add images window: "list", "small", "medium" or "large"

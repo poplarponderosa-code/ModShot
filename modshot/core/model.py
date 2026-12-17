@@ -22,6 +22,7 @@ from typing import Any
 
 THUMB = "thumb"
 PREVIEW = "preview"
+YOUTUBE = "youtube"
 THUMB_ASPECT = 1.0
 PREVIEW_ASPECT = 16 / 9
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024      # Paradox Mods: 2 MB per image
@@ -164,12 +165,19 @@ class TextLayer(Record):
     visible: bool = True
     letter_spacing: float = 0.0     # ModShot-only: extra space between letters, fraction of the text size
     all_caps: bool = False          # ModShot-only: show in capitals without changing `text`
+    line_colors: list = field(default_factory=list)   # ModShot-only: a colour per line, "" = `color`
     role: str = ""                  # internal: "title", "body" or ""
     extra: dict = field(default_factory=dict)
 
     @classmethod
     def children(cls):
         return {"outline": Outline, "shadow": Shadow, "banner": Banner}
+
+    def _read_list(self, key, value):
+        return [c if isinstance(c, str) else "" for c in value]
+
+    def line_color(self, line: int) -> str:
+        return (self.line_colors[line] if line < len(self.line_colors) else "") or self.color
 
     def shown_text(self, name: str = "") -> str:
         text = name if self.follow_name else self.text
@@ -188,6 +196,10 @@ class ImageLayer(Record):
     outline: Outline = field(default_factory=Outline)
     visible: bool = True
     brand_logo: bool = False        # internal: always shows the brand kit's current logo
+    shape: str = ""                 # ModShot-only: a built-in shape (shapes.py), drawn in `fill`
+    fill: str = "#FFD23F"
+    flip_x: bool = False
+    flip_y: bool = False
     extra: dict = field(default_factory=dict)
 
     @classmethod
@@ -373,6 +385,14 @@ class Tone:
     def tone(self) -> tuple[float, float, float]:
         return self.brightness, self.contrast, self.saturation
 
+    def spot(self) -> tuple[float, float, float]:
+        return self.spotlight, self.spot_x, self.spot_y
+
+    def copy_look(self, other) -> None:
+        """The tone and the spotlight."""
+        self.copy_tone(other)
+        self.spotlight, self.spot_x, self.spot_y = other.spot()
+
     def copy_tone(self, other) -> None:
         for k in TONE_FIELDS:
             setattr(self, k, getattr(other, k))
@@ -386,6 +406,10 @@ class Picture(Record, Tone):
     brightness: float = 0.0         # Advanced, -1..1
     contrast: float = 0.0
     saturation: float = 0.0
+    spotlight: float = 0.0          # 0..1: how much the edges darken around a point
+    spot_x: float = -1.0            # the point, fractions of the screenshot; below 0 = the crop's centre
+    spot_y: float = -1.0
+    own_layout: bool = False        # edits also go into the shot's own layout file
     extra: dict = field(default_factory=dict)
 
     @classmethod
@@ -404,6 +428,10 @@ class PreviewItem(Record, Tone):
     saturation: float = 0.0
     kind: str = "plain"             # "branded", "caption" or "plain"
     caption: str = ""
+    spotlight: float = 0.0          # 0..1: how much the edges darken around a point
+    spot_x: float = -1.0            # the point, fractions of the screenshot; below 0 = the crop's centre
+    spot_y: float = -1.0
+    own_layout: bool = False        # edits also go into the shot's own layout file
     extra: dict = field(default_factory=dict)
 
     @classmethod
@@ -424,6 +452,14 @@ class ExportPrefs(Record):
 
 
 PROJECT_VERSION = 1
+
+
+def _set_title_font(project, family: str, style: str) -> None:
+    project.title_family, project.title_style = family, style or "Regular"
+    for layout in project.layouts():
+        for _, layer in layout.drawable():
+            if isinstance(layer, TextLayer) and layer.role == "title":
+                layer.font_family, layer.font_style = project.title_family, project.title_style
 
 
 @dataclass
@@ -462,11 +498,14 @@ class ModProject(Record):
         self.branded.set_name(name)
 
     def set_title_font(self, family: str, style: str) -> None:
-        self.title_family, self.title_style = family, style or "Regular"
-        for layout in (self.thumb_layout, self.branded):
-            for _, layer in layout.drawable():
-                if isinstance(layer, TextLayer) and layer.role == "title":
-                    layer.font_family, layer.font_style = self.title_family, self.title_style
+        _set_title_font(self, family, style)
+
+    def layouts(self) -> list[Layout]:
+        return [self.thumb_layout, self.branded]
+
+    def pictures(self) -> list:
+        """Every picture in use."""
+        return [self.thumb, *self.previews]
 
     # -- previews -------------------------------------------------------------
     def can_add_preview(self) -> bool:
@@ -508,6 +547,83 @@ class ModProject(Record):
         now = time.time()
         self.created = self.created or now
         self.modified = now
+
+
+# ---------------------------------------------------------------------------
+# A YouTube thumbnail
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Split(Record):
+    """Several screenshots in one thumbnail (geometry: split.py)."""
+    kind: str = "single"            # "single", "two", "strips" or "grid"
+    count: int = 3                  # how many strips
+    slanted: bool = False           # "two": a slanted line
+    line_color: str = "#FFFFFF"
+    line_width: float = 0.01        # fraction of the height; 0 = no line
+    extra: dict = field(default_factory=dict)
+
+
+SLOTS = {"single": 1, "two": 2, "grid": 4}
+
+
+@dataclass
+class YouTubePrefs(Record):
+    fmt: str = "png"
+    width: int = 0                  # 0 = the capture's own size
+    height: int = 0
+    extra: dict = field(default_factory=dict)
+
+
+@dataclass
+class YouTubeProject(Record):
+    format_version: int = PROJECT_VERSION
+    id: str = ""
+    name: str = ""
+    title_family: str = ""
+    title_style: str = "Regular"
+    accent: str = ""
+    split: Split = field(default_factory=Split)
+    slots: list = field(default_factory=list)       # pictures; ones beyond the split's count are kept
+    layout: Layout = field(default_factory=Layout)
+    export: YouTubePrefs = field(default_factory=YouTubePrefs)
+    created: float = 0.0
+    modified: float = 0.0
+    extra: dict = field(default_factory=dict)
+
+    @classmethod
+    def children(cls):
+        return {"split": Split, "layout": Layout, "export": YouTubePrefs}
+
+    def _read_list(self, key, value):
+        if key == "slots":
+            return [Picture.from_dict(d) for d in value]
+        return super()._read_list(key, value)
+
+    @property
+    def slot_count(self) -> int:
+        return SLOTS.get(self.split.kind, 1) if self.split.kind != "strips" else min(5, max(3, self.split.count))
+
+    def slot(self, index: int) -> Picture:
+        while len(self.slots) <= index:
+            self.slots.append(Picture())
+        return self.slots[index]
+
+    def pictures(self) -> list:
+        """The pictures in the slots that show."""
+        return [self.slot(i) for i in range(self.slot_count)]
+
+    def layouts(self) -> list[Layout]:
+        return [self.layout]
+
+    def set_name(self, name: str) -> None:
+        self.name = name
+        self.layout.set_name(name)
+
+    def set_title_font(self, family: str, style: str) -> None:
+        _set_title_font(self, family, style)
+
+    touch = ModProject.touch
 
 
 def snap_angle(angle: float, free: bool = False, step: float = 5.0) -> float:

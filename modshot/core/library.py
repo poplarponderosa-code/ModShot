@@ -20,10 +20,10 @@ from PIL import Image, ImageOps
 
 from . import files, layout as shared, styles
 from .manage import FileInfo, is_sidecar
-from .model import PREVIEW, PREVIEW_ASPECT, THUMB, THUMB_ASPECT, Crop, Layout, ModProject, TextLayer
+from .model import (PREVIEW, PREVIEW_ASPECT, THUMB, THUMB_ASPECT, YOUTUBE, Crop, Layout, ModProject, Picture,
+                    TextLayer)
 from .settings import app_data_dir
 
-YOUTUBE = "youtube"
 OTHER = "other"             # an ordinary picture, not taken with Photo Mode Overlay
 EXPORT = "export"
 IMPORTS = "imports"         # filters only: imported images, and used shots of any kind
@@ -324,6 +324,7 @@ class OpenedShot:
     name: str = ""                  # the Name field
     crop: Crop = field(default_factory=Crop)
     layout: Layout | None = None    # its text and images, if it has any
+    look: Picture | None = None     # its boost and spotlight, if ModShot saved them
     problem: str = ""               # why its layout file can't be used
 
     @property
@@ -355,6 +356,8 @@ def read_shot(path: str | Path, brand_logo: str = "") -> OpenedShot:
     if isinstance(doc.get("map_name"), str) and doc["map_name"].strip():
         shot.name = doc["map_name"].strip()
     shot.crop = Crop.from_dict(doc.get("crop"))         # format 1 has none: the whole picture
+    if isinstance(doc.get("picture"), dict):
+        shot.look = Picture.from_dict(doc["picture"])
     layout = shared.layout_from_doc(doc, brand_logo)
     if layout.drawable():
         shot.layout = layout
@@ -378,6 +381,9 @@ def add_to_mod(mod: ModProject, shot: OpenedShot, role: str, use_layout: bool) -
         if item is None:
             return None
     item.crop = crop
+    item.own_layout = False
+    if shot.look is not None:
+        item.copy_look(shot.look)
     if use_layout and shot.layout is not None:
         design = styles.convert(shot.layout, source, target)
         if role == THUMB:
@@ -386,5 +392,8 @@ def add_to_mod(mod: ModProject, shot: OpenedShot, role: str, use_layout: bool) -
         else:
             mod.branded, mod.branded_linked = design, False
             item.kind = "branded"
+            for p in mod.previews:          # the shared design isn't theirs any more
+                p.own_layout = False
+        item.own_layout = shot.format == role       # edits go back into the shot's layout file
         mod.set_name(mod.name)          # text that follows the name shows this mod's name
     return "" if role == THUMB else item.id

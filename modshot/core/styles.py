@@ -222,6 +222,6 @@ def change_accent(brand: BrandKit, mod: ModProject, accent: str) -> None:
     """Set (or clear) the mod's accent colour and recolour what used the old one."""
     old_box, old_label = box_colour(brand, mod), label_box_colour(brand, mod)
     mod.accent = accent
-    for layout in (mod.thumb_layout, mod.branded):
+    for layout in mod.layouts():
         recolour(layout, old_box, box_colour(brand, mod))
         recolour(layout, old_label, label_box_colour(brand, mod))

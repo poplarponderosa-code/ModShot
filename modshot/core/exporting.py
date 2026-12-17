@@ -41,10 +41,11 @@ class ExportItem:
     path: Path
     kind: str           # "thumb" or "preview" (the Preview Image or a Screenshot)
     data: Encoded
+    limit: int = MAX_UPLOAD_BYTES
 
     @property
     def over_limit(self) -> bool:
-        return self.data.size > MAX_UPLOAD_BYTES
+        return self.data.size > self.limit
 
 
 def plan_for(mod: ModProject, folder: str | Path, thumb: bool, previews: bool) -> naming.ExportPlan:
@@ -65,7 +66,7 @@ def build_exports(mod: ModProject, brand: BrandKit, ctx: RenderContext, plan: na
         src = load(mod.thumb.shot)
         size = max(THUMB_SIZES[-1], min(THUMB_SIZES[0], int(p.thumb_size)))
         img, _ = render(src, mod.thumb.crop, mod.thumb_layout, size, size, ctx, mod.thumb.boost,
-                        tone=mod.thumb.tone())
+                        tone=mod.thumb.tone(), spot=mod.thumb.spot())
         out.append(ExportItem(plan.thumb, "thumb", encode(img, p.thumb_fmt, p.jpg_auto, p.jpg_quality)))
         if progress:
             progress(len(out), total)
@@ -73,7 +74,7 @@ def build_exports(mod: ModProject, brand: BrandKit, ctx: RenderContext, plan: na
         src = load(item.shot)
         w, h = preview_size(p, src.width, src.height, item.crop)
         img, _ = render(src, item.crop, styles.layout_for(mod, item), w, h, ctx, item.boost,
-                        styles.captions_for(brand, mod, item), tone=item.tone())
+                        styles.captions_for(brand, mod, item), tone=item.tone(), spot=item.spot())
         out.append(ExportItem(target, "preview", encode(img, p.preview_fmt, p.jpg_auto, p.jpg_quality)))
         if progress:
             progress(len(out), total)
@@ -85,7 +86,8 @@ class ExportError(Exception):
 
 
 def write_exports(items: list[ExportItem], plan: naming.ExportPlan, name: str,
-                  recycle_fn: Callable[[list], None] = recycle.send_to_recycle_bin) -> tuple[list[Path], list[Path]]:
+                  recycle_fn: Callable[[list], None] | None = None,
+                  is_ours: Callable[[Path, str], bool] = naming.is_this_mods_export) -> tuple[list[Path], list[Path]]:
     """Recycle the old files on the plan's list, then write the new ones.
 
     Returns (written, recycled). If the old files can't be recycled, nothing is
@@ -94,11 +96,11 @@ def write_exports(items: list[ExportItem], plan: naming.ExportPlan, name: str,
     folders = {t.parent.resolve() for t in plan.targets}
     old = [p for p in plan.recycle if p.exists()]
     for p in old:                                   # the safety rule, checked again
-        if not naming.is_this_mods_export(p, name) or p.parent.resolve() not in folders:
-            raise ExportError(f"{p.name} isn't one of this mod's exports, so it wasn't touched.")
+        if not is_ours(p, name) or p.parent.resolve() not in folders:
+            raise ExportError(f"{p.name} isn't one of these exports, so it wasn't touched.")
     if old:
         try:
-            recycle_fn(old)
+            (recycle_fn or recycle.send_to_recycle_bin)(old)
         except recycle.RecycleError as exc:
             raise ExportError(f"{exc} Nothing was exported, so no file was replaced.") from exc
         still = [p for p in old if p.exists()]

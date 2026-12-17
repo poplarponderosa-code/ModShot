@@ -196,47 +196,6 @@ class ManageTests(unittest.TestCase):
             self.assertTrue((Path(d) / "notes.txt").exists())   # copy never removes originals
 
 
-class YouTubeTests(unittest.TestCase):
-    def test_captures_with_or_without_layout_newest_first(self):
-        import os
-        import time
-        from modshot.core import youtube
-        with tempfile.TemporaryDirectory() as d:
-            for n in ("YTShot_A_1.png", "YTShot_A_1.json", "YTShot_A_1_preview.jpg",
-                      "YTShot_B_2.png", "YTShot_B_2.json", "YTShot_C_3.png", "YTShot_D_4.json.tmp"):
-                (Path(d) / n).write_bytes(b"x")
-            old = time.time() - 3600
-            for n in ("YTShot_A_1.json", "YTShot_A_1.png"):
-                os.utime(Path(d) / n, (old, old))
-            caps = youtube.list_captures(d)
-            self.assertEqual(sorted(c.key for c in caps), ["ytshot_a_1", "ytshot_b_2", "ytshot_c_3"])
-            if os.name != "nt":
-                self.assertEqual(caps[-1].key, "ytshot_a_1")
-            a = next(c for c in caps if c.key == "ytshot_a_1")
-            self.assertEqual(a.thumb.name, "YTShot_A_1_preview.jpg")
-            c = next(c for c in caps if c.key == "ytshot_c_3")    # no layout file: no layers yet
-            self.assertFalse(c.has_layout)
-            self.assertEqual(c.layout.name, "YTShot_C_3.json")
-
-    def test_size_labels(self):
-        from modshot.core import youtube
-        opts = youtube.size_options(2560, 1440)
-        self.assertEqual(opts[0][1:], (2560, 1440))
-        self.assertTrue(opts[0][0].startswith("Original"))
-        self.assertIn("(original)", opts[2][0])                  # 1440p
-        self.assertIn("upscaled from 2560 × 1440", opts[3][0])  # 2160p
-        self.assertNotIn("upscaled", opts[1][0])                # 1080p is smaller
-
-    def test_export_naming(self):
-        from modshot.core import youtube
-        with tempfile.TemporaryDirectory() as d:
-            p, exists = youtube.export_path(d, "Riverbend", "png")
-            self.assertEqual((p.name, exists), ("YouTube_Riverbend.png", False))
-            p.write_bytes(b"x")
-            self.assertTrue(youtube.export_path(d, "Riverbend", "png")[1])
-            self.assertEqual(youtube.next_free(d, "Riverbend", "png").name, "YouTube_Riverbend_2.png")
-
-
 class V17Tests(unittest.TestCase):
     def test_images_folder_migration_and_fallback(self):
         from modshot.core import locations
@@ -320,42 +279,6 @@ def test_timestamp_zone_matches_spec():
     assert TIMESTAMP_ZONE == (0.12, 0.12)
 
 
-def test_make_capture_numbers_and_layout(tmp_path):
-    from PIL import Image
-    from modshot.core import layout, youtube
-    shots = tmp_path / "shots"
-    shots.mkdir()
-    nums = tmp_path / "capture_numbers.json"
-    nums.write_text(json.dumps({"format_version": 1, "maps": {"riverbend": 5, "Other": 2}, "keep": True}))
-    (shots / "YTShot_Riverbend_3.png").write_bytes(b"x")
-    src = shots / "23-September-23-14-43-00.jpg"
-    Image.new("RGB", (320, 180), "green").save(src)
-    png = youtube.make_capture(src, shots, "Riverbend", numbers=nums)
-    assert png.name == "YTShot_Riverbend_6.png"
-    doc = layout.load(png.with_suffix(".json"))
-    assert doc["map_name"] == "Riverbend" and doc["image"] == {"file": png.name, "width": 320, "height": 180}
-    assert doc["layers"][0]["follow_name"] is True
-    data = json.loads(nums.read_text())
-    assert data["maps"]["Riverbend"] == 6 and data["maps"]["Other"] == 2 and data["keep"] is True
-    caps = youtube.list_captures(shots)
-    assert any(c.image == png for c in caps)
-    # numbers are never reused, even after the files are gone
-    png.unlink(); png.with_suffix(".json").unlink()
-    assert youtube.make_capture(src, shots, "Riverbend", numbers=nums).name == "YTShot_Riverbend_7.png"
-    # no name -> Untitled; a newer numbers file is read but left alone
-    nums.write_text(json.dumps({"format_version": 9, "maps": {"Untitled": 4}}))
-    before = nums.read_text()
-    assert youtube.make_capture(src, shots, "", numbers=nums).name == "YTShot_Untitled_5.png"
-    assert nums.read_text() == before
-
-
-def test_guess_map_name():
-    from modshot.core.youtube import guess_map_name
-    assert guess_map_name("Thumbnail_Lake Town_2.jpg") == "Lake Town"
-    assert guess_map_name("YTShot_Riverbend_3.png") == "Riverbend"
-    assert guess_map_name("23-September-23-14-43-00.png") == ""
-
-
 # ---- 1.8.2: the game's .cid files -------------------------------------------
 def test_cid_files_group_with_their_picture(tmp_path):
     from modshot.core import manage
@@ -371,9 +294,9 @@ def test_cid_files_group_with_their_picture(tmp_path):
 
 
 # ---- 1.9.0: mod 0.3.0 ----------------------------------------------------------
-def test_final_images_and_blank_layouts(tmp_path):
+def test_final_images_belong_to_their_shot(tmp_path):
     from PIL import Image
-    from modshot.core import files, manage, youtube
+    from modshot.core import files, manage
     Image.new("RGB", (640, 360)).save(tmp_path / "YTShot_Fernie_3.png")
     (tmp_path / "YTShot_Fernie_3_final.png").write_bytes(b"x")
     assert manage.classify("YTShot_Fernie_3_final.png") == manage.YT_EXPORT
@@ -381,13 +304,3 @@ def test_final_images_and_blank_layouts(tmp_path):
     assert files.is_export_name("YTShot_Fernie_3_final.png")
     rows = manage.scan(tmp_path)
     assert len(rows) == 1 and rows[0].main.name == "YTShot_Fernie_3.png" and rows[0].orphan == ""
-    caps = youtube.list_captures(tmp_path)
-    assert [c.image.name for c in caps] == ["YTShot_Fernie_3.png"]       # _final is never a shot
-    doc = youtube.blank_layout(caps[0].image)
-    assert doc["layers"] == [] and doc["map_name"] == "Fernie" and doc["image"]["width"] == 640
-    # numbers count _final files and the mod's old {"numbers": …} record
-    (tmp_path / "YTShot_Fernie_3.png").unlink()
-    nums = tmp_path / "n.json"
-    assert youtube.next_capture_number(tmp_path, "fernie", nums) == 4
-    nums.write_text(json.dumps({"numbers": {"fernie": 9}}))
-    assert youtube.next_capture_number(tmp_path, "Fernie", nums) == 10

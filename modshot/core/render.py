@@ -12,8 +12,9 @@ from dataclasses import dataclass, field
 
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
 
+from . import shapes, split as splits
 from .fonts import FontResolver
-from .model import Border, Crop, ImageLayer, Layout, TextLayer, crop_box, fit_crop
+from .model import Border, Crop, ImageLayer, Layout, Split, TextLayer, crop_box, fit_crop
 
 
 @dataclass
@@ -113,9 +114,9 @@ def clear_logo_cache() -> None:
     _LOGO_CACHE.clear()
 
 
-def _logo_with_outline(logo: Image.Image, width: int, outline: int, color: str) -> Image.Image:
+def _logo_with_outline(logo: Image.Image, width: int, outline: int, color: str, ident=None) -> Image.Image:
     """Resize an image to `width` px and add an outline ring. Cached per size/colour."""
-    key = (id(logo), width, outline, color)
+    key = (ident or id(logo), width, outline, color)
     hit = _LOGO_CACHE.get(key)
     if hit is not None:
         return hit
@@ -175,6 +176,37 @@ def boost_picture(img: Image.Image, amount: float,
     return img
 
 
+SPOT_CLEAR = 0.3        # how far out the spotlight stays clear, as a fraction of its reach
+SPOT_DARKEST = 0.88     # how dark the edges get at 100%
+
+
+def spotlight_picture(img: Image.Image, spot: tuple[float, float, float], crop: Crop) -> Image.Image:
+    """Darken the picture towards its edges, around a point of the screenshot."""
+    amount = max(0.0, min(1.0, spot[0]))
+    if not amount:
+        return img
+    W, H = img.size
+    fx, fy = spot_in_crop(spot, crop)
+    reach = max(2, int(0.62 * max(W, H)))
+
+    def dark(v):                # Pillow's gradient is 181 at the middle of each edge, 255 in the corners
+        t = min(1.0, max(0.0, (v / 181 - SPOT_CLEAR) / (1 - SPOT_CLEAR)))
+        return int(round(255 * amount * SPOT_DARKEST * t * t * (3 - 2 * t)))
+    fade = Image.radial_gradient("L").point([dark(v) for v in range(256)])
+    fade = fade.resize((reach * 2, reach * 2), Image.BICUBIC)
+    mask = Image.new("L", (W, H), dark(255))
+    mask.paste(fade, (int(round(fx * W)) - reach, int(round(fy * H)) - reach))
+    return Image.composite(Image.new(img.mode, img.size, 0), img, mask)
+
+
+def spot_in_crop(spot: tuple[float, float, float], crop: Crop) -> tuple[float, float]:
+    """The spotlight's point as fractions of the crop (kept inside it)."""
+    if spot[1] < 0 or spot[2] < 0 or crop.is_default:
+        return 0.5, 0.5
+    x, y = (spot[1] - crop.x) / crop.w, (spot[2] - crop.y) / crop.h
+    return min(max(x, 0.0), 1.0), min(max(y, 0.0), 1.0)
+
+
 # ---------------------------------------------------------------------------
 # Text layout
 # ---------------------------------------------------------------------------
@@ -232,9 +264,11 @@ def text_geometry(draw: ImageDraw.ImageDraw, W: int, H: int, layer: TextLayer, t
             "box": box, "size_px": size_px}
 
 
-def _draw_rows(draw: ImageDraw.ImageDraw, g: dict, dx: float, dy: float, fill, stroke_fill) -> None:
+def _draw_rows(draw: ImageDraw.ImageDraw, g: dict, dx: float, dy: float, fills, stroke_fill) -> None:
+    """`fills`: one colour for every line, or a list with each line's colour."""
     font, stroke, anchor = g["font"], g["stroke"], g["anchor"]
-    for row in g["rows"]:
+    for n, row in enumerate(g["rows"]):
+        fill = fills[n] if isinstance(fills, list) else fills
         y = row["y"] + dy
         if row["chars"] is None:
             draw.text((g["ax"] + dx, y), row["text"], fill=fill, font=font, anchor=anchor,
@@ -263,7 +297,7 @@ def _paint_text(target: Image.Image, layer: TextLayer, g: dict) -> None:
         shadow = Image.new("RGBA", target.size, _rgba(sh.color))
         shadow.putalpha(mask)
         target.alpha_composite(shadow)
-    _draw_rows(ImageDraw.Draw(target), g, 0, 0, _rgba(layer.color),
+    _draw_rows(ImageDraw.Draw(target), g, 0, 0, [_rgba(layer.line_color(n)) for n in range(len(g["rows"]))],
                _rgba(layer.outline.color) if g["stroke"] else None)
 
 
@@ -410,7 +444,8 @@ def _draw_image(base: Image.Image, layer: ImageLayer, img: Image.Image, index: i
     W, H = base.size
     width = int(round(layer.width * W))
     outline = int(round(layer.outline.width * H)) if layer.outline.enabled else 0
-    pic = _logo_with_outline(img, width, outline, layer.outline.color)
+    ident = ("shape", layer.shape, layer.fill, layer.flip_x, layer.flip_y) if layer.shape in shapes.NAMES else None
+    pic = _logo_with_outline(img, width, outline, layer.outline.color, ident)
     edge = 2 if outline else 0
     box_w, box_h = pic.width - 2 * edge, pic.height - 2 * edge
     cx, cy = layer.x * W, layer.y * H
@@ -455,21 +490,83 @@ def _draw_border(base: Image.Image, border: Border) -> None:
 # Public
 # ---------------------------------------------------------------------------
 
-def render(source: Image.Image, crop: Crop, layout: Layout, out_w: int, out_h: int, ctx: RenderContext,
-           boost: float = 0.0, captions: list[TextLayer] | None = None, fast: bool = False,
-           tone: tuple[float, float, float] = (0.0, 0.0, 0.0)) -> tuple[Image.Image, list[Hit]]:
-    """Draw one picture at out_w × out_h.
-
-    `source` may be the full screenshot or a smaller proxy: the crop is relative.
-    Order: picture (with boost), all banners, layers back to front, captions,
-    then the border.
-    """
-    hits: list[Hit] = []
+def render_picture(source: Image.Image, crop: Crop, out_w: int, out_h: int, boost: float = 0.0,
+                   tone: tuple[float, float, float] = (0.0, 0.0, 0.0),
+                   spot: tuple[float, float, float] = (0.0, -1.0, -1.0), fast: bool = False) -> Image.Image:
+    """The cropped screenshot with its boost and spotlight, nothing on top."""
     sw, sh = source.size
     c = fit_crop(crop, sw, sh, out_w / out_h)
     resample = Image.BILINEAR if fast else Image.LANCZOS
     base = source.convert("RGB").resize((out_w, out_h), resample, box=crop_box(c, sw, sh))
-    base = boost_picture(base, boost, tone).convert("RGBA")
+    return spotlight_picture(boost_picture(base, boost, tone), spot, c)
+
+
+EMPTY_SLOT = (52, 56, 62)
+
+
+def render_split(split: Split, pictures: list, sources: list, layout: Layout, out_w: int, out_h: int,
+                 ctx: RenderContext, fast: bool = False) -> tuple[Image.Image, list[Hit]]:
+    """A thumbnail with one picture per slot. `sources` holds each slot's screenshot
+    (or a proxy), None for a slot with no picture."""
+    base = Image.new("RGB", (out_w, out_h), EMPTY_SLOT)
+    for area, pic, source in zip(splits.areas(split), pictures, sources):
+        if source is None:
+            continue
+        fx0, fy0, fx1, fy1 = splits.bounds(area)
+        x0, y0, x1, y1 = round(fx0 * out_w), round(fy0 * out_h), round(fx1 * out_w), round(fy1 * out_h)
+        img = render_picture(source, pic.crop, x1 - x0, y1 - y0, pic.boost, pic.tone(), pic.spot(), fast)
+        mask = None
+        if split.kind == "two" and split.slanted:
+            k = 3
+            big = Image.new("L", ((x1 - x0) * k, (y1 - y0) * k), 0)
+            ImageDraw.Draw(big).polygon([((x * out_w - x0) * k, (y * out_h - y0) * k) for x, y in area], fill=255)
+            mask = big.resize(img.size, Image.LANCZOS)
+        base.paste(img, (x0, y0), mask)
+    width = split.line_width * out_h
+    if width >= 0.5:
+        for (ax, ay), (bx, by) in splits.lines(split):
+            if ax != bx and ay != by:               # slanted: as thick as a straight one, smooth edges
+                k = 3
+                dx, dy = (bx - ax) * out_w, (by - ay) * out_h
+                half = width / 2 * math.hypot(dx, dy) / abs(dy)
+                over = 0.02                         # past the edges, so the ends are never cut short
+                tx, ty, ux, uy = ax - (bx - ax) * over, ay - (by - ay) * over, bx + (bx - ax) * over, by + (by - ay) * over
+                big = Image.new("L", (out_w * k, out_h * k), 0)
+                ImageDraw.Draw(big).polygon([((tx * out_w - half) * k, ty * out_h * k),
+                                             ((tx * out_w + half) * k, ty * out_h * k),
+                                             ((ux * out_w + half) * k, uy * out_h * k),
+                                             ((ux * out_w - half) * k, uy * out_h * k)], fill=255)
+                base.paste(_rgb(split.line_color), (0, 0), big.resize((out_w, out_h), Image.LANCZOS))
+                continue
+            w = max(1, int(round(width)))
+            if ax == bx:
+                x = int(round(ax * out_w - w / 2))
+                base.paste(_rgb(split.line_color), (x, 0, x + w, out_h))
+            else:
+                y = int(round(ay * out_h - w / 2))
+                base.paste(_rgb(split.line_color), (0, y, out_w, y + w))
+    return _compose(base, layout, ctx, None)
+
+
+def render(source: Image.Image, crop: Crop, layout: Layout, out_w: int, out_h: int, ctx: RenderContext,
+           boost: float = 0.0, captions: list[TextLayer] | None = None, fast: bool = False,
+           tone: tuple[float, float, float] = (0.0, 0.0, 0.0),
+           spot: tuple[float, float, float] = (0.0, -1.0, -1.0)) -> tuple[Image.Image, list[Hit]]:
+    """Draw one picture at out_w × out_h.
+
+    `source` may be the full screenshot or a smaller proxy: the crop is relative.
+    Order: picture (with boost and spotlight), all banners, layers back to front,
+    captions, then the border.
+    """
+    return _compose(render_picture(source, crop, out_w, out_h, boost, tone, spot, fast), layout, ctx, captions)
+
+
+def _compose(picture: Image.Image, layout: Layout, ctx: RenderContext,
+             captions: list[TextLayer] | None) -> tuple[Image.Image, list[Hit]]:
+    """Draw a layout over a finished picture."""
+    hits: list[Hit] = []
+    out_w, out_h = picture.size
+    base = picture.convert("RGBA")
     draw = ImageDraw.Draw(base)
 
     texts: dict[tuple[str, int], tuple[TextLayer, dict]] = {}
@@ -490,7 +587,10 @@ def render(source: Image.Image, crop: Crop, layout: Layout, out_w: int, out_h: i
             _draw_text(base, layer, texts[("text", i)][1], "text", i, hits)
         elif isinstance(layer, ImageLayer) and layer.visible:
             name = image_file(layer, ctx)
-            img = ctx.images.get(name)
+            if layer.shape in shapes.NAMES:
+                img = shapes.picture(layer.shape, layer.fill, layer.flip_x, layer.flip_y)
+            else:
+                img = ctx.images.get(name)
             if img is None and name:
                 img = missing_image(name, ctx.fonts)
             if img is not None:
