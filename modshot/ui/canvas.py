@@ -22,6 +22,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, 
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from ..core import guides as guide_rules
+from ..core import layout as shared
 from ..core.model import snap_angle
 from ..core.render import Hit
 from . import icons
@@ -108,6 +109,9 @@ class Canvas(QWidget):
         self.locked_kinds = {"caption"}            # can be selected but not dragged
         self._spot: tuple[float, float] | None = None        # the spotlight's point
         self._zone: tuple[float, float] | None = None        # timestamp zone: width, height
+        self._badge = False                                   # the PDX Mods badge (a map's thumbnail)
+        self._loading_screen = False                          # the loading screen (a map's Preview Image)
+        self._blurred: tuple[int, QImage] | None = None       # (image key, blurred copy) for the loading screen
         self._area: list | None = None                       # outline of the slot being edited
         self._notes: list[tuple[float, float, float, str]] = []      # x, y, width, text in empty slots
         self._line = 0.0
@@ -144,6 +148,22 @@ class Canvas(QWidget):
     def set_timestamp_zone(self, zone: tuple[float, float] | None):
         self._zone = zone
         self.update()
+
+    def set_where(self, badge: bool = False, loading_screen: bool = False):
+        """"Where it appears": the PDX Mods badge on a map's thumbnail, the loading
+        screen over a heavily blurred copy of a map's Preview Image."""
+        if (badge, loading_screen) != (self._badge, self._loading_screen):
+            self._badge, self._loading_screen = badge, loading_screen
+            self.update()
+
+    def _blurred_image(self) -> QImage:
+        key = self._img.cacheKey()
+        if self._blurred is None or self._blurred[0] != key:
+            w, h = self._img.width(), self._img.height()
+            small = self._img.scaled(max(1, w // 40), max(1, h // 40), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            small = small.scaled(max(1, w // 8), max(1, h // 8), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            self._blurred = key, small.scaled(w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        return self._blurred[1]
 
     def set_slots(self, area: list | None, notes: list, line: float = 0.0):
         """The slot being edited (a polygon), what to say in slots with no picture, and the
@@ -352,11 +372,12 @@ class Canvas(QWidget):
             p.setBrush(QColor(0, 0, 0, a))
             g = 4 + i * 4
             p.drawRoundedRect(r.adjusted(-g / 2, -g / 2 + 6, g / 2, g / 2 + 6), 6, 6)
-        p.drawImage(r, self._img)
+        p.drawImage(r, self._blurred_image() if self._loading_screen else self._img)
         p.save()
         p.setClipRect(r)
         self._paint_notes(p, r)
         self._paint_zone(p, r)
+        self._paint_where(p, r)
         self._paint_guides(p, r)
         if self._area:
             p.setBrush(Qt.NoBrush)
@@ -470,6 +491,55 @@ class Canvas(QWidget):
         p.setFont(f)
         p.setPen(QColor("#ffffff"))
         p.drawText(box, Qt.AlignCenter, "00:00")
+
+    def _paint_where(self, p: QPainter, r: QRectF):
+        """The PDX Mods badge and the loading screen, at the sizes in the shared formats doc."""
+        def box(x0, y0, x1, y1):
+            return QRectF(r.left() + x0 * r.width(), r.top() + y0 * r.height(),
+                          (x1 - x0) * r.width(), (y1 - y0) * r.height())
+
+        def font(px, bold=True):
+            f = QFont(p.font())
+            f.setPixelSize(max(6, int(px)))
+            f.setBold(bold)
+            return f
+
+        if self._badge:
+            bw, bh = shared.PDX_BADGE_ZONE
+            zone = box(1 - bw, 1 - bh, 1, 1)
+            p.setPen(QPen(QColor(255, 255, 255, 150), 1, Qt.DashLine))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(zone.adjusted(0.5, 0.5, -0.5, -0.5))
+            d = min(zone.width(), zone.height()) * 0.86
+            circle = QRectF(zone.center().x() - d / 2, zone.center().y() - d / 2, d, d)
+            p.setPen(QPen(QColor("#ffffff"), max(1.5, d * 0.04)))
+            p.setBrush(QColor(20, 24, 30, 215))
+            p.drawEllipse(circle)
+            p.setFont(font(d * 0.3))
+            p.drawText(circle, Qt.AlignCenter, "PDX")
+        if self._loading_screen:
+            logo = box(*shared.LOADING_ZONES["logo"])
+            tip = box(*shared.LOADING_ZONES["tip"])
+            p.setPen(QPen(QColor(255, 255, 255, 170), 1.5, Qt.DashLine))
+            p.setBrush(QColor(0, 0, 0, 60))
+            p.drawRoundedRect(logo, 6, 6)
+            p.setPen(QColor("#ffffff"))
+            p.setFont(font(logo.width() * 0.13))
+            p.drawText(logo.adjusted(0, logo.height() * 0.15, 0, 0), Qt.AlignHCenter | Qt.AlignTop, "GAME\nLOGO")
+            p.setFont(font(logo.width() * 0.09, False))
+            p.drawText(logo.adjusted(0, 0, 0, -logo.height() * 0.22), Qt.AlignHCenter | Qt.AlignBottom, "LOADING…")
+            s = logo.width() * 0.16
+            spin = QRectF(logo.center().x() - s / 2, logo.bottom() - logo.height() * 0.17, s, s)
+            p.setPen(QPen(QColor("#ffffff"), max(1.5, s * 0.12), Qt.SolidLine, Qt.RoundCap))
+            p.setBrush(Qt.NoBrush)
+            p.drawArc(spin, 90 * 16, -270 * 16)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(10, 14, 20, 190))
+            p.drawRoundedRect(tip, 6, 6)
+            p.setPen(QColor(255, 255, 255, 220))
+            p.setFont(font(min(tip.height() * 0.24, tip.width() * 0.045), False))
+            p.drawText(tip.adjusted(tip.width() * 0.04, 0, -tip.width() * 0.04, 0),
+                       Qt.AlignVCenter | Qt.AlignLeft | Qt.TextWordWrap, "TIP · The game shows a tip here.")
 
     def _paint_spot(self, p: QPainter):
         if self._spot is None:

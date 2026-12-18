@@ -25,6 +25,7 @@ from .canvas import Canvas, box_of
 from .canvas_text import CanvasTextBox
 from .context import AppContext
 from .filmstrip import Filmstrip, preview_menu, with_badge
+from .real_size import PDX, PDX_RANGE, RealSizeCard, pdx_place
 from .panels import (GuidesBar, ImageSection, LayersSection, PictureSection, PreviewSection, StyleSection,
                      TextSection, new_image_layer, new_shape_layer, new_text_layer)
 from .shot_picker import pick_shot, pick_shots
@@ -51,7 +52,9 @@ class ModEditor(QWidget):
     NAME_OF = "mod"                 # whose name a title shows
     FORMAT = ""                     # "youtube" in YouTube mode
     FIRST = ("thumb", "")           # what's selected when it opens
+    REAL_TIP = "See the thumbnail at the size it appears in the Paradox Mods list"
     layers_shown = True
+    sample = False                  # the tour's sample: never saved or exported
 
     def __init__(self, ctx: AppContext, parent=None):
         super().__init__(parent)
@@ -91,6 +94,9 @@ class ModEditor(QWidget):
         self.text_box.closed.connect(self._text_closed)
         self._typing = None                 # (layer, index) being edited on the canvas
         self._scaling = None                # (size, x, y) of the layer when its corner was grabbed
+        self.real = RealSizeCard(self.canvas)
+        self.real.changed.connect(self._real_changed)
+        self.real.closed.connect(lambda: self.real_button.setChecked(False))
         stage.addWidget(self.canvas, 1)
         middle.addLayout(stage, 1)
         middle.addWidget(self._build_side())
@@ -119,6 +125,7 @@ class ModEditor(QWidget):
         self.history_timer = QTimer(self, singleShot=True, interval=400, timeout=self._record)
         self.tile_timer = QTimer(self, singleShot=True, interval=350, timeout=self._queue_tiles)
         self.tile_worker = QTimer(self, interval=0, timeout=self._next_tile)
+        self.real_timer = QTimer(self, singleShot=True, interval=200, timeout=self._render_real)
         QShortcut(QKeySequence.Undo, self, activated=self.undo)
         QShortcut(QKeySequence.Redo, self, activated=self.redo)
         QShortcut(QKeySequence("Ctrl+Shift+Z"), self, activated=self.redo)
@@ -179,7 +186,7 @@ class ModEditor(QWidget):
         self.status = label("", muted=True)
         self.status.setMinimumWidth(80)
         lay.addWidget(self.status)
-        export = QPushButton("Export…")
+        export = self.export_button = QPushButton("Export…")
         export.setObjectName("Primary")
         export.setToolTip(self.EXPORT_TIP)
         export.clicked.connect(self.exportRequested)
@@ -206,6 +213,12 @@ class ModEditor(QWidget):
         lay.setContentsMargins(12, 6, 12, 0)
         self.where = label("", muted=True)
         lay.addWidget(self.where, 1)
+        self.real_button = QPushButton("Real size")
+        self.real_button.setCheckable(True)
+        self.real_button.setToolTip(self.REAL_TIP)
+        self.real_button.toggled.connect(self._toggle_real)
+        lay.addWidget(self.real_button)
+        lay.addSpacing(10)
         self.guides_bar = GuidesBar(self)
         lay.addWidget(self.guides_bar)
         return bar
@@ -236,8 +249,9 @@ class ModEditor(QWidget):
         return scroll
 
     # ------------------------------------------------------------------ opening
-    def open(self, mod: ModProject):
+    def open(self, mod: ModProject, sample: bool = False):
         self.mod = mod
+        self.sample = sample
         self._written.clear()
         self._designs = self._design_states()
         self._failed_paths.clear()
@@ -248,7 +262,7 @@ class ModEditor(QWidget):
         self._ensure_sources()
         self.refresh_all()
         self.side.verticalScrollBar().setValue(0)
-        self.status.setText("Saved")
+        self.status.setText("Sample: not saved" if sample else "Saved")
 
     def _load_top_bar(self):
         m = self.mod
@@ -263,6 +277,7 @@ class ModEditor(QWidget):
     def close_mod(self):
         self.flush()
         self.mod = None
+        self.sample = False
         self.sources.clear()
         self.closed.emit()
 
@@ -293,7 +308,7 @@ class ModEditor(QWidget):
 
     def write_shots(self):
         """Save edits back into the shots' own layout files (shotfile.py says when that's safe)."""
-        if self.mod is None:
+        if self.mod is None or self.sample:
             return
         before, self._designs = self._designs, self._design_states()
         folder = self.ctx.screenshots_dir
@@ -391,6 +406,22 @@ class ModEditor(QWidget):
                 sec.load()
         self.where.setText(self.where_text())
         self.guides_bar.load()
+        self._sync_where()
+
+    def where_rows(self) -> tuple[bool, bool]:
+        """Which "where it appears" switches apply: the PDX badge (a map's thumbnail)
+        and the loading screen (a map's Preview Image)."""
+        if self.mod is None or not self.mod.is_map:
+            return False, False
+        if self.current[0] == "thumb":
+            return True, False
+        return False, bool(self.mod.previews) and self.mod.previews[0].id == self.current[1]
+
+    def _sync_where(self):
+        badge, loading = self.where_rows()
+        g = self.ctx.settings.guides
+        self.canvas.set_where(badge and g.get("pdx_badge", True) is not False,
+                              loading and bool(g.get("loading_screen")))
 
     def where_text(self) -> str:
         w, h = self.output_size()
@@ -449,6 +480,9 @@ class ModEditor(QWidget):
 
     def save_now(self):
         if self.mod is None:
+            return
+        if self.sample:
+            self.status.setText("Sample: not saved")
             return
         self.mod.touch()
         try:
@@ -529,6 +563,7 @@ class ModEditor(QWidget):
     def _guides_changed(self):
         self.canvas.set_guides(self.ctx.settings.guides)
         self.guides_bar.load()
+        self._sync_where()
 
     # ------------------------------------------------------------------ positions
     def output_size(self) -> tuple[int, int]:
@@ -652,7 +687,8 @@ class ModEditor(QWidget):
 
     # -- typing on the canvas
     def _edit_text(self, kind, index):
-        """Text was double-clicked. Text that follows the name edits the name."""
+        """Text was double-clicked. Typing into text that shows the name turns that off
+        and keeps what was typed: the name itself only changes in the name field."""
         if kind == "caption":
             box = self.sec_preview.caption
             self.side.ensureWidgetVisible(box)
@@ -663,11 +699,12 @@ class ModEditor(QWidget):
         if layer is None:
             return
         self._typing = layer, index
+        hint = "Enter for a new line. Click outside or press Esc to finish."
         if layer.follow_name:
-            text, hint = self.mod.name, f"The {self.NAME_OF}'s name: it changes everywhere. Enter to finish."
-        else:
-            text, hint = layer.text, "Enter for a new line. Click outside or press Esc to finish."
-        self.text_box.open(text, self._typing_rect(), layer.follow_name, hint)
+            hint = (f"This shows the {self.NAME_OF}'s name. Typing here turns that off for this text; the name "
+                    f"stays as it is. " + hint)
+        self.text_box.open(self.mod.name if layer.follow_name else layer.text,
+                           self._typing_rect(), False, hint)
 
     def _typing_rect(self) -> QRectF:
         """Where the text being edited is on the canvas."""
@@ -676,9 +713,13 @@ class ModEditor(QWidget):
         return QRectF(self.canvas._at(x0, y0), self.canvas._at(x1, y1))
 
     def _text_typed(self, text):
-        if self._typing is None or self._typing[0].follow_name:
-            return                              # a name is used once it's finished
+        if self._typing is None:
+            return
         layer, index = self._typing
+        if layer.follow_name:
+            if text == self.mod.name:
+                return
+            layer.follow_name = False           # the name stays; this text no longer shows it
         layer.text = text
         self.layout_edited()
         self.render_now()
@@ -691,11 +732,7 @@ class ModEditor(QWidget):
     def _text_closed(self, text):
         if self._typing is None:
             return
-        layer = self._typing[0]
         self._typing = None
-        if layer.follow_name:
-            self.name.setText(" ".join(text.split()))
-            self._renamed()
         self.load_panels()
 
     def _drag_finished(self):
@@ -731,6 +768,80 @@ class ModEditor(QWidget):
         self.canvas.set_spot(self.spot_point())
         if self.sec_layers.isVisible():
             self.sec_layers.update_position()
+        self.real_later()
+
+    def picture_image(self, w: int, h: int) -> Image.Image | None:
+        """The current image as it's exported (from the canvas's copy of the screenshot), or None."""
+        pic = self.current_picture()
+        src = self.sources.get(pic.shot) if pic is not None and pic.shot else None
+        if src is None:
+            return None
+        captions = styles.captions_for(self.ctx.settings.brand, self.mod, pic) if self.current[0] == "preview" else []
+        img, _ = render(src[0], pic.crop, self.current_layout() or Layout(), w, h, self.ctx.render_ctx(self.mod.name),
+                        pic.boost, captions, tone=pic.tone(), spot=pic.spot())
+        return img
+
+    def check_source(self, path: str) -> Image.Image | None:
+        """The small copy of a screenshot the canvas already has, for the checks before export."""
+        src = self.sources.get(path)
+        return src[1] if src else None
+
+    # ------------------------------------------------------------------ real size
+    def real_size_places(self) -> list:
+        """Where the current image is shown small: (key, name, (w, h)). Previews show large."""
+        if self.current[0] != "thumb":
+            return []
+        px = int(self.ctx.settings.real_size.get("pdx", 218) or 218)
+        return [pdx_place(min(max(px, PDX_RANGE[0]), PDX_RANGE[1]))]
+
+    def real_size_note(self) -> str:
+        return ("Paradox Mods shows the Preview Image and Screenshots large (684 px wide or more, also in the game), "
+                "so there's no small size to check. Pick the thumbnail to see it at real size.")
+
+    def real_size_sub(self) -> str:
+        return "Map" if self.mod.is_map else "Asset"
+
+    def _toggle_real(self, on: bool):
+        if on:
+            self.real.open()
+            self._load_real()
+            self._render_real()
+        else:
+            self.real.hide()
+
+    def _load_real(self):
+        r = self.ctx.settings.real_size
+        self.real.set_places(self.real_size_places(), r.get("youtube", "search"), int(r.get("pdx", 218) or 218))
+
+    def _real_changed(self):
+        r = self.ctx.settings.real_size
+        if self.real.key() == PDX:
+            r["pdx"] = self.real.px.value()
+        elif self.real.key():
+            r["youtube"] = self.real.key()
+        self.ctx.save()
+        self._render_real()
+
+    def real_later(self):
+        if self.real.isVisible():
+            self.real_timer.start()
+
+    def _render_real(self):
+        if self.mod is None or not self.real.isVisible():
+            return
+        self._load_real()
+        size = self.real.size()
+        if size is None:
+            self.real.show_note(self.real_size_note())
+            return
+        dpr = self.real.devicePixelRatioF() or 1.0
+        w, h = max(1, round(size[0] * dpr)), max(1, round(size[1] * dpr))
+        ow = min(self.output_size()[0], w * 3)          # drawn bigger, then made smaller, as a browser does
+        img = self.picture_image(ow, max(1, round(ow * h / w)))
+        if img is None:
+            self.real.show_note("Pick a screenshot first.")
+            return
+        self.real.show_image(img.resize((w, h), Image.LANCZOS), dpr, self.mod.name, self.real_size_sub())
 
     def source_or_message(self, pic):
         """The picture's proxies, or None after saying on the canvas why there are none yet."""

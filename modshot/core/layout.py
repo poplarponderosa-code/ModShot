@@ -24,6 +24,10 @@ LAYOUT_VERSION = 2          # layout files (shotfile.py writes them)
 FORMATS = (THUMB, PREVIEW, YOUTUBE)
 # YouTube's video length badge: bottom-right corner, (width, height) as fractions of the image.
 TIMESTAMP_ZONE = (0.12, 0.12)
+# "Where it appears" (shared formats doc, `overlays`), fractions of the crop.
+PDX_BADGE_ZONE = (0.20, 0.20)        # Thumb: the PDX Mods badge in Select Map, bottom-right (width, height)
+LOADING_ZONES = {"logo": (0.41, 0.09, 0.59, 0.80),     # Preview: game logo, "LOADING…" and spinner
+                 "tip": (0.30, 0.82, 0.70, 0.96)}      # and the tip box (x0, y0, x1, y1)
 DEFAULT_GUIDES = {"thirds": True, "centre": False, "safe_margin": False, "safe_margin_pct": 5,
                   "timestamp_zone": False}
 

@@ -151,7 +151,7 @@ Each phase ends with a build to try on Windows before the next starts.
 
 - [x] **Paradox Mods (CS2 wiki, publishing guide):** thumbnail 512×512 to 1024×1024, 1:1, JPG recommended, **2 MB max**. Up to **10 screenshots**, JPG recommended, **2 MB max each**, no set size. The page has no separate rules for maps.
 - [x] **YouTube (official Help page):** recommended 3840×2160, minimum 640 wide, 16:9, JPG or PNG, **50 MB max**. Some guides still say 2 MB when uploading from a phone.
-- [x] **Display sizes, for the real-size preview:** YouTube search on desktop is about 360×202, the home feed about 320×180, suggested videos about 168×94 (third-party measurements; YouTube publishes none). Paradox Mods publishes no grid size: measure it on the site and make the preview size adjustable.
+- [x] **Display sizes, for the real-size preview:** YouTube search on desktop is about 360×202, the home feed about 320×180, suggested videos about 168×94 (third-party measurements; YouTube publishes none). Paradox Mods publishes no grid size: measure it on the site and make the preview size adjustable. Measured (Dec 17, 2026): 218 × 218 in the mod list at 1920 px wide; ModShot uses that by default and lets you change it.
 - [x] **File type defaults:** the PDX thumbnail exports as **PNG** by default (it scales better, and a 1024×1024 PNG usually stays under 2 MB). Previews export as **JPG** by default, with automatic quality to stay under 2 MB. Both have a PNG/JPG toggle. If a PNG would go over 2 MB, the pre-export check says so and offers JPG.
 
 **Waiting on**

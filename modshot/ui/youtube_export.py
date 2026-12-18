@@ -8,14 +8,14 @@ from __future__ import annotations
 from pathlib import Path
 
 from PIL import Image
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton,
                                QVBoxLayout)
 
-from ..core import exporting, files, youtube
+from ..core import checks, exporting, files, youtube
 from ..core.model import YouTubeProject
 from .context import AppContext
-from .export_sheet import _loader
+from .export_sheet import ChecksList, _loader, file_loader
 from .widgets import Segmented, hline, label
 from .workers import run_job
 
@@ -31,9 +31,13 @@ def picture_size(path: str) -> tuple[int, int] | None:
 
 
 class YouTubeExportDialog(QDialog):
-    def __init__(self, ctx: AppContext, yt: YouTubeProject, on_prefs_changed, parent=None):
+    def __init__(self, ctx: AppContext, yt: YouTubeProject, on_prefs_changed, parent=None, source=None):
         super().__init__(parent)
         self.ctx, self.yt, self.on_prefs_changed = ctx, yt, on_prefs_changed
+        opener = file_loader({})
+        self.source = (lambda p: source(p) or opener(p)) if source else opener
+        self.checks = ChecksList()
+        self.check_timer = QTimer(self, singleShot=True, interval=30, timeout=self.run_checks)
         self.result_info: tuple[list, list] | None = None
         self.used_shots = list(dict.fromkeys(p.shot for p in yt.pictures() if p.shot))
         self.sizes = [picture_size(p.shot) if p.shot else None for p in yt.pictures()]
@@ -70,6 +74,7 @@ class YouTubeExportDialog(QDialog):
         row.addStretch(1)
         lay.addLayout(row)
         lay.addWidget(hline())
+        lay.addWidget(self.checks)
         self.recycle_note = label("", wrap=True)
         self.recycle_note.setTextInteractionFlags(Qt.TextSelectableByMouse)
         lay.addWidget(self.recycle_note)
@@ -105,6 +110,7 @@ class YouTubeExportDialog(QDialog):
     def _size(self, _i):
         self.yt.export.width, self.yt.export.height = self.size.currentData()
         self.on_prefs_changed()
+        self.refresh()
 
     def plan(self):
         return youtube.plan_export(self.folder, self.yt.name, self.yt.export.fmt)
@@ -130,15 +136,25 @@ class YouTubeExportDialog(QDialog):
         self.file.setText(youtube.export_name(self.yt.name, self.yt.export.fmt))
         old = self.plan().recycle if there else []
         why = self.missing()
-        if why:
-            self.recycle_note.setText(why)
-        elif old:
+        if old:
             shown = "\n".join(f"  • {p.name}" for p in old)
             self.recycle_note.setText(f"Will go to the Recycle Bin (you can restore it from there):\n{shown}")
         else:
             self.recycle_note.setText("Nothing is replaced.")
-        self.go.setEnabled(there and not why)
+        self._can_go = there and not why
+        self.go.setEnabled(self._can_go and not self.checks.stops())
         self.go.setText("Export and replace" if old else "Export")
+        self.check_timer.start()
+
+    def run_checks(self):
+        try:
+            found = checks.youtube_checks(self.yt, self.ctx.render_ctx(self.yt.name), self.source,
+                                          youtube.export_size(self.yt, self.sizes),
+                                          youtube.original_size(self.yt, self.sizes), self.ctx.settings.guides)
+        except Exception as exc:                # a check must never stop an export
+            found = [checks.Check(checks.WARN, f"Couldn't check everything: {exc}")]
+        self.checks.set_checks(found)
+        self.go.setEnabled(self._can_go and not self.checks.stops() and not self.progress.text())
 
     def _busy(self, text: str = ""):
         for w in (self.go, self.choose, self.fmt, self.size):

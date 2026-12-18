@@ -264,7 +264,8 @@ def test_youtube_export_dialog(win, monkeypatch):
     assert f"{Y}.png" in win.library.used
     yt.split = Split("two")
     dlg = YouTubeExportDialog(win.ctx, yt, lambda: None, win)
-    assert not dlg.go.isEnabled() and "Picture 2 has no screenshot" in dlg.recycle_note.text()
+    dlg.run_checks()
+    assert not dlg.go.isEnabled() and any("Picture 2 has no screenshot" in c.text for c in dlg.checks.stops())
     yt.split = Split()
     win.ctx.settings.youtube_dir = ""
     dlg = YouTubeExportDialog(win.ctx, yt, lambda: None, win)

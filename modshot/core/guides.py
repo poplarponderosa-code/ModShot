@@ -14,7 +14,8 @@ NAMES = {"thirds": "Thirds", "centre": "Centre lines", "golden": "Golden ratio",
 LINE_RGBA = (255, 255, 255, 191)      # 0.75
 MARGIN_RGBA = (123, 216, 143, 230)    # 0.9
 LINE_PX = 2
-DEFAULTS = {"guides": "thirds", "margins": False, "margin_pct": 5}
+DEFAULTS = {"guides": "thirds", "margins": False, "margin_pct": 5,
+            "pdx_badge": True, "loading_screen": False}     # "where it appears" (maps)
 
 _POS = {"thirds": (1 / 3, 2 / 3), "centre": (0.5,), "golden": (0.382, 0.618)}
 

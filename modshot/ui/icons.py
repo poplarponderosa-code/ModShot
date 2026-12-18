@@ -112,13 +112,24 @@ def _draw(name: str, p: QPainter) -> None:
         p.restore()
     elif name == "check":
         p.drawPath(_p((5.5, 12.5), (10, 17), (18.5, 7.5)))
+    elif name == "help":
+        # A question mark in a circle.
+        p.drawEllipse(QPointF(12, 12), 8.5, 8.5)
+        path = QPainterPath(QPointF(9.6, 9.8))
+        path.cubicTo(QPointF(9.6, 6.6), QPointF(14.6, 6.6), QPointF(14.6, 9.6))
+        path.cubicTo(QPointF(14.6, 11.6), QPointF(12, 11.8), QPointF(12, 13.8))
+        p.drawPath(path)
+        p.save()
+        p.setBrush(p.pen().color())
+        p.drawEllipse(QPointF(12, 16.6), 0.8, 0.8)
+        p.restore()
     elif name == "folder":
         p.drawPath(_p((4, 7), (4, 18), (20, 18), (20, 9), (12, 9), (10, 6.5), (4, 6.5), (4, 7)))
 
 
 NAMES = ("chevron-down", "chevron-up", "chevron-left", "chevron-right", "undo", "redo", "grid", "settings",
          "sun", "moon", "plus", "close", "no-colour", "more", "check", "folder",
-         "rotate", "reset")
+         "rotate", "reset", "help")
 
 
 def pixmap(name: str, size: int = 18, colour: QColor | str | None = None, dpr: float = 2.0) -> QPixmap:

@@ -8,11 +8,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from PIL import Image, ImageOps
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton,
-                               QVBoxLayout)
+                               QVBoxLayout, QWidget)
 
-from ..core import exporting, files
+from ..core import checks, exporting, files
 from ..core.model import ModProject
 from .context import AppContext
 from .widgets import Collapsible, Segmented, SliderRow, SwitchRow, hline, label
@@ -30,10 +30,83 @@ def _loader():
     return load
 
 
+MARKS = {checks.OK: ("✓", "ok"), checks.WARN: ("!", "warn"), checks.STOP: ("✕", "stop")}
+
+
+class ChecksList(QWidget):
+    """The checks before export: a mark and a line each."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.lay = QVBoxLayout(self)
+        self.lay.setContentsMargins(0, 0, 0, 0)
+        self.lay.setSpacing(4)
+        self.checks: list[checks.Check] = []
+
+    def set_checks(self, found: list[checks.Check]):
+        self.checks = list(found)
+        while self.lay.count():
+            item = self.lay.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        title = label("CHECKS", section=True)
+        title.setToolTip("Checked against Paradox Mods' and YouTube's upload rules, and where the image appears")
+        self.lay.addWidget(title)
+        order = {checks.STOP: 0, checks.WARN: 1, checks.OK: 2}
+        for c in sorted(found, key=lambda c: order[c.level]):
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            mark, prop = MARKS[c.level]
+            m = QLabel(mark)
+            m.setObjectName("CheckMark")
+            m.setProperty(prop, True)
+            m.setFixedWidth(14)
+            m.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+            row.addWidget(m)
+            text = label(c.text, wrap=True)
+            text.setAccessibleName({"ok": "Passed", "warn": "Warning", "stop": "Can't export"}[c.level] + ": " + c.text)
+            row.addWidget(text, 1)
+            holder = QWidget()
+            holder.setLayout(row)
+            row.setContentsMargins(0, 0, 0, 0)
+            self.lay.addWidget(holder)
+
+    def stops(self) -> list[checks.Check]:
+        return [c for c in self.checks if c.level == checks.STOP]
+
+
+def file_loader(sizes: dict):
+    """Opens a screenshot small enough to check with, noting its full size; None if it can't."""
+    cache: dict[str, Image.Image | None] = {}
+
+    def load(path: str) -> Image.Image | None:
+        if path not in cache:
+            try:
+                with Image.open(path) as im:
+                    im.draft("RGB", (checks.CHECK_W * 2, checks.CHECK_W * 2))
+                    full = im.size
+                    img = ImageOps.exif_transpose(im).convert("RGB")
+                    turned = im.getexif().get(0x0112) in (5, 6, 7, 8)
+                sizes.setdefault(path, (full[1], full[0]) if turned else full)
+                img.thumbnail((checks.CHECK_W * 2, checks.CHECK_W * 2))
+                cache[path] = img
+            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+                cache[path] = None
+        return cache[path]
+    return load
+
+
 class ExportDialog(QDialog):
-    def __init__(self, ctx: AppContext, mod: ModProject, on_prefs_changed, parent=None):
+    def __init__(self, ctx: AppContext, mod: ModProject, on_prefs_changed, parent=None, source=None,
+                 full_sizes: dict | None = None):
+        """`source` gives a screenshot to check with (the editor's own copy); `full_sizes` their sizes."""
         super().__init__(parent)
         self.ctx, self.mod, self.on_prefs_changed = ctx, mod, on_prefs_changed
+        self.full_sizes = dict(full_sizes or {})
+        opener = file_loader(self.full_sizes)
+        self.source = (lambda p: source(p) or opener(p)) if source else opener
+        self.checks = ChecksList()
+        self.check_timer = QTimer(self, singleShot=True, interval=30, timeout=self.run_checks)
         self.folder = ctx.screenshots_dir
         self.result_info: tuple[list, list] | None = None
         self.used_shots: list[str] = []         # the screenshots that went into the export
@@ -100,6 +173,7 @@ class ExportDialog(QDialog):
         lay.addWidget(adv)
 
         lay.addWidget(hline())
+        lay.addWidget(self.checks)
         self.recycle_note = label("", wrap=True)
         self.recycle_note.setTextInteractionFlags(Qt.TextSelectableByMouse)
         lay.addWidget(self.recycle_note)
@@ -154,9 +228,23 @@ class ExportDialog(QDialog):
         else:
             self.recycle_note.setText("Nothing is replaced.")
         n = len(plan.targets)
-        self.go.setEnabled(n > 0 and bool(self.folder) and Path(self.folder).is_dir())
+        self._can_go = n > 0 and bool(self.folder) and Path(self.folder).is_dir()
+        self.go.setEnabled(self._can_go and not self.checks.stops())
         self.go.setText(f"Export {n} image{'s' if n != 1 else ''}" +
                         (f" and replace {len(plan.recycle)}" if plan.recycle else ""))
+        self.check_timer.start()
+
+    def run_checks(self):
+        plan = self.plan()
+        try:
+            found = checks.mod_checks(self.mod, plan, self.ctx.render_ctx(self.mod.name), self.ctx.settings.brand,
+                                      self.source, self.full_sizes, self.ctx.settings.guides,
+                                      int(self.ctx.settings.real_size.get("pdx", checks.PDX_GRID_PX) or 218))
+        except Exception as exc:                # a check must never stop an export
+            found = [checks.Check(checks.WARN, f"Couldn't check everything: {exc}")]
+        self.checks.set_checks(found)
+        self.checks.setVisible(bool(found))
+        self.go.setEnabled(self._can_go and not self.checks.stops() and not self.progress.text())
 
     # -- exporting ----------------------------------------------------------------
     def _busy(self, on: bool, text: str = ""):

@@ -13,6 +13,7 @@ from ..core.model import PREVIEW_ASPECT, YOUTUBE, Layout
 from ..core.render import render_split
 from .editor import ModEditor
 from .panels import Section
+from .real_size import YOUTUBE_PLACES
 from .widgets import ColorButton, Segmented, SliderRow, SwitchRow, label, pil_to_qimage
 
 NAME_PLACEHOLDER = "e.g. Building a harbour"
@@ -112,6 +113,7 @@ class YouTubeEditor(ModEditor):
     BACK, BACK_TIP = "YouTube", "Back to your YouTube thumbnails (everything is saved)"
     PLACEHOLDER = NAME_PLACEHOLDER
     EXPORT_TIP = "Save the thumbnail to your YouTube folder"
+    REAL_TIP = "See the thumbnail at the size it appears on YouTube: search, home page or suggested videos"
     NAME_OF = "thumbnail"
     FORMAT = YOUTUBE
     FIRST = ("slot", "0")
@@ -143,9 +145,9 @@ class YouTubeEditor(ModEditor):
             self.structure_edited()
 
     # ------------------------------------------------------------------ opening
-    def open(self, yt):
+    def open(self, yt, sample: bool = False):
         self.layers_shown = True
-        super().open(yt)
+        super().open(yt, sample)
         self._guides_changed()
 
     def shot_designs(self) -> list[tuple]:
@@ -259,6 +261,9 @@ class YouTubeEditor(ModEditor):
         self.structure_edited()
 
     # ------------------------------------------------------------------ guides and hidden layers
+    def where_rows(self) -> tuple[bool, bool]:
+        return False, False         # the timestamp zone is YouTube's
+
     def _guides_changed(self):
         super()._guides_changed()
         on = self.ctx.settings.guides.get("timestamp_zone", True) is not False
@@ -313,6 +318,23 @@ class YouTubeEditor(ModEditor):
         self.canvas.set_spot(self.spot_point())
         if self.sec_layers.isVisible():
             self.sec_layers.update_position()
+        self.real_later()
+
+    # ------------------------------------------------------------------ real size
+    def picture_image(self, w, h):
+        pictures = self.mod.pictures()
+        sources = [self.sources.get(p.shot) if p.shot else None for p in pictures]
+        if not any(sources):
+            return None
+        img, _ = render_split(self.mod.split, pictures, [s[0] if s else None for s in sources], self.mod.layout,
+                              w, h, self.ctx.render_ctx(self.mod.name))
+        return img
+
+    def real_size_places(self):
+        return list(YOUTUBE_PLACES)
+
+    def real_size_sub(self):
+        return "Channel name · 1.2K views"
 
     def _slot_note(self, pic) -> str:
         if not pic.shot:

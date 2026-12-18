@@ -949,6 +949,19 @@ class GuidesBar(QWidget):
             lay.addSpacing(10)
             lay.addWidget(w)
             w.setVisible(editor.FORMAT == YOUTUBE)
+        # Where it appears (maps): the badge on the thumbnail, the loading screen on the Preview Image.
+        self.badge_row = SwitchRow("PDX badge", True)
+        self.badge_row.setToolTip("Where the PDX Mods badge sits on your thumbnail in the game's Select Map list. "
+                                  "It's never in the exported image.")
+        self.badge_row.switch.toggled.connect(lambda on: self._where("pdx_badge", on))
+        self.loading_row = SwitchRow("Loading screen", False)
+        self.loading_row.setToolTip("How the Preview Image looks behind the map's loading screen: heavily blurred, "
+                                    "with the game's logo and a tip on top. Never in the exported image.")
+        self.loading_row.switch.toggled.connect(lambda on: self._where("loading_screen", on))
+        for w in (self.badge_row, self.loading_row):
+            lay.addSpacing(10)
+            lay.addWidget(w)
+            w.hide()
 
     def load(self):
         g = self.ed.ctx.settings.guides
@@ -962,7 +975,17 @@ class GuidesBar(QWidget):
         self.pct.setEnabled(bool(g.get("margins")))
         self.zone_row.switch.setChecked(g.get("timestamp_zone", True) is not False)
         self.layers_row.switch.setChecked(self.ed.layers_shown)
+        badge, loading = self.ed.where_rows()
+        self.badge_row.setVisible(badge)
+        self.loading_row.setVisible(loading)
+        self.badge_row.switch.setChecked(g.get("pdx_badge", True) is not False)
+        self.loading_row.switch.setChecked(bool(g.get("loading_screen")))
         self._loading = False
+
+    def _where(self, key, on):
+        if not self._loading:
+            self.ed.ctx.settings.guides[key] = on
+            self.ed.guides_edited()
 
     def _zone(self, on):
         if not self._loading:

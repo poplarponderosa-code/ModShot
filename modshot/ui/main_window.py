@@ -7,14 +7,15 @@ from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QInputDialog, QLabel, QMainWindow, QMessageBox,
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QInputDialog, QLabel, QMainWindow, QMenu, QMessageBox,
                                QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
-from .. import APP_NAME
+from .. import APP_NAME, VERSION
 from ..core import library, projects, shotfile, updates, youtube
 from ..core.fonts import pick_default, split_key
 from ..core.model import YOUTUBE, YouTubeProject
 from .context import AppContext
+from .tour import TOUR, Tour, sample_mod
 from .settings_dialog import SettingsDialog
 from . import theme
 from .widgets import ThemeSwitch, icon_button
@@ -88,6 +89,9 @@ class MainWindow(QMainWindow):
         ctx.themeChanged.connect(self._sync_theme_switch)
         hl.addWidget(self.theme_switch)
         hl.addSpacing(4)
+        self.help = icon_button("help", "Help: the tour, tips and the version")
+        self.help.clicked.connect(self._help_menu)
+        hl.addWidget(self.help)
         settings = icon_button("settings", "Settings: brand kit, folders, appearance and updates")
         settings.clicked.connect(self.open_settings)
         hl.addWidget(settings)
@@ -101,6 +105,8 @@ class MainWindow(QMainWindow):
         from .toast import Toast
         self.toast = Toast(central)
 
+        self.central = central
+        self.tour = None
         self.build_screens()
         QTimer.singleShot(1500, self._check_updates)
 
@@ -238,10 +244,10 @@ class MainWindow(QMainWindow):
             self.open_project(mod)
             self.editor.use_shot(shot, role, use_layout)
 
-    def open_project(self, mod):
+    def open_project(self, mod, sample: bool = False):
         self._close_editor()
         ed = self.youtube_editor if isinstance(mod, YouTubeProject) else self.editor
-        ed.open(mod)
+        ed.open(mod, sample)
         self.stack.setCurrentWidget(ed)
         self.setWindowTitle(f"{mod.name} · {APP_NAME}")
 
@@ -261,7 +267,8 @@ class MainWindow(QMainWindow):
         if yt is None:
             return
         self.youtube_editor.flush()
-        dlg = YouTubeExportDialog(self.ctx, yt, self.youtube_editor.picture_edited, self)
+        dlg = YouTubeExportDialog(self.ctx, yt, self.youtube_editor.picture_edited, self,
+                                  self.youtube_editor.check_source)
         if dlg.exec() and dlg.result_info:
             self._exported(dlg, self.ctx.settings.youtube_dir)
 
@@ -270,8 +277,12 @@ class MainWindow(QMainWindow):
         mod = self.editor.mod
         if mod is None:
             return
+        if self.editor.sample:
+            self._say("This is the tour's sample, so it can't be exported. Make a mod of your own to export.")
+            return
         self.editor.flush()
-        dlg = ExportDialog(self.ctx, mod, self.editor.picture_edited, self)
+        dlg = ExportDialog(self.ctx, mod, self.editor.picture_edited, self, self.editor.check_source,
+                           self.editor.full_sizes)
         if dlg.exec() and dlg.result_info:
             self._exported(dlg, self.ctx.screenshots_dir)
 
@@ -301,6 +312,57 @@ class MainWindow(QMainWindow):
         dlg = SettingsDialog(self.ctx, self)
         dlg.backup.finished.connect(lambda text: dlg.isVisible() or self._say(text))     # it carried on after closing
         dlg.exec()
+
+    # -- help and the tour -------------------------------------------------------
+    def _help_menu(self):
+        menu = QMenu(self)
+        tour = menu.addAction("Take the tour")
+        tips = menu.addAction("Show the one-time tips again")
+        menu.addSeparator()
+        about = menu.addAction(f"About {APP_NAME}")
+        chosen = menu.exec(self.help.mapToGlobal(self.help.rect().bottomLeft()))
+        if chosen is tour:
+            self.start_tour()
+        elif chosen is tips:
+            self.ctx.settings.tips_seen = [k for k in self.ctx.settings.tips_seen if k == TOUR]
+            self.ctx.save()
+            self._say("The one-time tips will show again when they're useful.")
+        elif chosen is about:
+            QMessageBox.about(self, f"About {APP_NAME}",
+                              f"<b>{APP_NAME} {VERSION}</b><br>Thumbnails and images for Cities: Skylines II mods "
+                              f"and YouTube, made with Photo Mode Overlay's shots.")
+
+    def first_tour(self):
+        """On a first start (app.py): the tour once; Skip ends it, Help shows it again."""
+        if TOUR not in self.ctx.settings.tips_seen:
+            QTimer.singleShot(400, self.start_tour)
+
+    def start_tour(self):
+        """A sample mod in the editor, with four steps over it. Nothing is saved."""
+        if self.tour is not None:
+            return
+        try:
+            mod = sample_mod(self.ctx)
+        except Exception as exc:                # no fonts or the picture is missing: no tour
+            self._tour_seen()
+            self._say(f"The tour couldn't start: {exc}")
+            return
+        self.open_project(mod, sample=True)
+        self.tour = Tour(self.central, self.editor)
+        self.tour.finished.connect(self._tour_done)
+        self.tour.start()
+
+    def _tour_seen(self):
+        if TOUR not in self.ctx.settings.tips_seen:
+            self.ctx.settings.tips_seen.append(TOUR)
+            self.ctx.save()
+
+    def _tour_done(self):
+        self.tour = None
+        self._tour_seen()
+        if self.editor.sample:
+            self.editor.real_button.setChecked(False)
+            self.go_mods()
 
     # -- updates --------------------------------------------------------------
     def _check_updates(self):

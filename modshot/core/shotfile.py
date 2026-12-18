@@ -47,9 +47,9 @@ def new_overlays(fmt: str, guides: dict | None = None) -> dict:
     out = {"guides": g.get("guides", "thirds"), "margins": bool(g.get("margins", False)),
            "margin_pct": g.get("margin_pct", 5), "logo_text": True}
     if fmt == THUMB:
-        out.update(crop_tint=True, crop_tint_opacity=0.6, pdx_badge=True)
+        out.update(crop_tint=True, crop_tint_opacity=0.6, pdx_badge=g.get("pdx_badge", True) is not False)
     elif fmt == PREVIEW:
-        out["loading_screen"] = False
+        out["loading_screen"] = bool(g.get("loading_screen", False))
     else:
         out["timestamp_zone"] = True
     return out

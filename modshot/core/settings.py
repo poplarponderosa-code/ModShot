@@ -55,6 +55,7 @@ class Settings(Record):
     hide_exports: bool = False       # Library's switch
     picker_view: str = "large"       # Add images window: "list", "small", "medium" or "large"
     last_update_check: float = 0.0
+    real_size: dict = field(default_factory=lambda: {"pdx": 218, "youtube": "search"})   # the real-size card
     window_geometry: str = ""
     extra: dict = field(default_factory=dict)
 

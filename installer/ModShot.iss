@@ -1,6 +1,6 @@
 ; Inno Setup script — builds ModShot-Setup-<version>.exe from dist\ModShot
 #define AppName "ModShot"
-#define AppVersion "2.0.0-phase3"
+#define AppVersion "2.0.0-phase4"
 #define AppPublisher "ModShot"
 #define AppURL "https://github.com/poplarponderosa-code/ModShot"
 

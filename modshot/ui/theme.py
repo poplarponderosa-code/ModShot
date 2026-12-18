@@ -92,6 +92,8 @@ QLabel[muted="true"] {{ color: {c['muted']}; font-size: 9pt; }}
 QLabel[section="true"] {{ color: {c['muted']}; font-size: 8.5pt; font-weight: 600; letter-spacing: 1px; }}
 QLabel[warn="true"] {{ color: {c['warn']}; font-size: 9pt; }}
 QLabel[ok="true"] {{ color: {c['accent']}; font-size: 9pt; }}
+QLabel[stop="true"] {{ color: {c['danger']}; font-size: 9pt; }}
+QLabel#CheckMark {{ font-size: 10pt; font-weight: 700; }}
 QLabel[fieldlabel="true"] {{ font-weight: 600; }}
 
 QPushButton#TabButton {{ background: transparent; border: none; border-bottom: 2px solid transparent;

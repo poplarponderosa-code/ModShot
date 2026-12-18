@@ -141,17 +141,31 @@ def test_double_click_edits_the_text(ed):
     assert ed.mod.layout.layers[0].text == "Harbour"
 
 
-def test_double_click_on_a_title_renames(ed):
+def test_typing_on_a_title_keeps_the_name(ed):
+    """Typing into text that shows the name turns that off; the mod isn't renamed."""
     ed.sec_text.follow.switch.setChecked(True)
     ed.render_now()
     QTest.mouseDClick(ed.canvas, Qt.LeftButton, Qt.NoModifier, pt(ed.canvas._at(0.5, 0.8)))
-    box = ed.text_box
-    assert "name" in box.hint.text()
+    box, t = ed.text_box, ed.mod.layout.layers[0]
+    assert "name stays" in box.hint.text() and box.edit.toPlainText() == "Harbour"
+    assert t.follow_name                                                # nothing typed yet
+    box.edit.selectAll()
     QTest.keyClicks(box.edit, "Old Town")
-    assert ed.mod.name == "Harbour"                                     # not until it's finished
-    QTest.keyClick(box.edit, Qt.Key_Return)
-    assert not box.isVisible() and ed.mod.name == "Old Town" == ed.mod.layout.layers[0].text
-    assert ed.name.text() == "Old Town"
+    QTest.keyClick(box.edit, Qt.Key_Return)                             # a new line, as in other text
+    QTest.keyClicks(box.edit, "Docks")
+    assert not t.follow_name and t.text == "Old Town\nDocks"
+    QTest.keyClick(box.edit, Qt.Key_Escape)
+    assert not box.isVisible()
+    assert ed.mod.name == "Harbour" and ed.name.text() == "Harbour"
+    assert not ed.sec_text.follow.switch.isChecked()
+
+
+def test_opening_a_title_without_typing_keeps_it_following(ed):
+    ed.sec_text.follow.switch.setChecked(True)
+    ed.render_now()
+    QTest.mouseDClick(ed.canvas, Qt.LeftButton, Qt.NoModifier, pt(ed.canvas._at(0.5, 0.8)))
+    QTest.keyClick(ed.text_box.edit, Qt.Key_Escape)
+    assert ed.mod.layout.layers[0].follow_name and ed.mod.name == "Harbour"
 
 
 def test_line_colours_say_which_line(ed):

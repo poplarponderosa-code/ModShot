@@ -120,6 +120,7 @@ def main() -> int:
 
     win = MainWindow(ctx)
     win.show()
+    win.first_tour()
     code = app.exec()
     ctx.save()
     return code
