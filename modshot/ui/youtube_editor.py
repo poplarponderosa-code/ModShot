@@ -311,7 +311,7 @@ class YouTubeEditor(ModEditor):
                     notes.append((*split.centre(a), x1 - x0, self._slot_note(pic)))
         w, h = self._render_size
         layout = yt.layout if self.layers_shown else Layout()
-        img, hits = render_split(yt.split, pictures, sources, layout, w, h, self.ctx.render_ctx(yt.name),
+        img, hits = render_split(yt.split, pictures, sources, layout, w, h, self.render_ctx(),
                                  fast=self._dragging)
         self.canvas.set_slots(area, notes, yt.split.line_width)
         self.canvas.set_image(pil_to_qimage(img), hits)
@@ -327,7 +327,7 @@ class YouTubeEditor(ModEditor):
         if not any(sources):
             return None
         img, _ = render_split(self.mod.split, pictures, [s[0] if s else None for s in sources], self.mod.layout,
-                              w, h, self.ctx.render_ctx(self.mod.name))
+                              w, h, self.render_ctx())
         return img
 
     def real_size_places(self):

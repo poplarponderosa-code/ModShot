@@ -82,3 +82,25 @@ def write_file(path: Path, data: bytes) -> None:
     with open(tmp, "wb") as fh:
         fh.write(data)
     os.replace(tmp, path)
+    stamp_now(path)
+
+
+def stamp_now(path: Path) -> None:
+    """Give a replaced file today's dates. Windows otherwise keeps the old file's
+    "created" date for a file written under the same name soon after, so sorting by
+    date hides new exports."""
+    if os.name != "nt":
+        return
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.windll.kernel32
+    k32.CreateFileW.restype = wintypes.HANDLE
+    h = k32.CreateFileW(str(path), 0x100, 0x7, None, 3, 0x80, None)    # FILE_WRITE_ATTRIBUTES, OPEN_EXISTING
+    if h in (None, wintypes.HANDLE(-1).value):
+        return
+    try:
+        now = wintypes.FILETIME()
+        k32.GetSystemTimeAsFileTime(ctypes.byref(now))
+        k32.SetFileTime(wintypes.HANDLE(h), ctypes.byref(now), ctypes.byref(now), ctypes.byref(now))
+    finally:
+        k32.CloseHandle(wintypes.HANDLE(h))

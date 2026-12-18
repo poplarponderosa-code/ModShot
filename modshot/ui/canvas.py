@@ -17,8 +17,8 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QPolygonF
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QFontMetricsF, QImage, QPainter, QPalette, QPen, QPolygonF
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from ..core import guides as guide_rules
@@ -103,7 +103,8 @@ class Canvas(QWidget):
         self._equal = False                      # snapped to equal distances
         self._out_size = (1024, 1024)            # export size, for distances in pixels
         self._accent = QColor("#5cc496")
-        self._message = "Pick a screenshot to start"
+        self._message = ""
+        self._button = "Pick a screenshot…"
         self._guides = dict(guide_rules.DEFAULTS)
         self._selected: tuple[str, int] | None = None
         self.locked_kinds = {"caption"}            # can be selected but not dragged
@@ -159,10 +160,14 @@ class Canvas(QWidget):
     def _blurred_image(self) -> QImage:
         key = self._img.cacheKey()
         if self._blurred is None or self._blurred[0] != key:
+            from PIL import ImageFilter
+            from PIL.ImageQt import fromqimage
+            from .widgets import pil_to_qimage
             w, h = self._img.width(), self._img.height()
-            small = self._img.scaled(max(1, w // 40), max(1, h // 40), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-            small = small.scaled(max(1, w // 8), max(1, h // 8), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-            self._blurred = key, small.scaled(w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            sw = min(w, 640)                    # a Gaussian blur on a smaller copy: soft, and quick
+            small = self._img.scaledToWidth(sw, Qt.SmoothTransformation)
+            soft = fromqimage(small).convert("RGB").filter(ImageFilter.GaussianBlur(sw * 0.025))
+            self._blurred = key, pil_to_qimage(soft).scaled(w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         return self._blurred[1]
 
     def set_slots(self, area: list | None, notes: list, line: float = 0.0):
@@ -181,8 +186,10 @@ class Canvas(QWidget):
         d = pos - self._at(*self._spot)
         return d.x() ** 2 + d.y() ** 2 <= SPOT_PX ** 2
 
-    def set_message(self, text: str):
-        self._message = text
+    def set_message(self, text: str, button: str = ""):
+        """Words on an empty canvas, and optionally a button under them (a click
+        anywhere on the empty canvas does the same)."""
+        self._message, self._button = text, button
         self._img = None
         self._hits = []
         self.update()
@@ -358,14 +365,43 @@ class Canvas(QWidget):
         p.drawText(box, Qt.AlignCenter, text)
 
     # -- painting ---------------------------------------------------------
+    def button_rect(self) -> QRectF:
+        """Where the empty canvas's button is drawn (empty when there's none)."""
+        if not self._button:
+            return QRectF()
+        fm = QFontMetrics(self.font())
+        w, h = fm.horizontalAdvance(self._button) + 36, fm.height() + 18
+        y = self.height() / 2 - h / 2 + (self._message_height() / 2 + 8 if self._message else 0)
+        return QRectF(self.width() / 2 - w / 2, y, w, h)
+
+    def _message_height(self) -> float:
+        fm = QFontMetrics(self.font())
+        return fm.boundingRect(QRect(0, 0, max(40, self.width() - 40), 2000), Qt.TextWordWrap, self._message).height()
+
+    def _paint_message(self, p: QPainter):
+        pal = self.palette()
+        b = self.button_rect()
+        if self._message:
+            mh = self._message_height()
+            top = (b.top() - 12 - mh) if self._button else (self.height() - mh) / 2
+            p.setPen(QColor("#888888"))
+            p.drawText(QRectF(20, top, self.width() - 40, mh), Qt.AlignHCenter | Qt.TextWordWrap, self._message)
+        if self._button:
+            line = QColor(pal.color(QPalette.Text))
+            line.setAlpha(60)
+            p.setPen(QPen(line, 1))
+            p.setBrush(pal.color(QPalette.Base))
+            p.drawRoundedRect(b.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
+            p.setPen(pal.color(QPalette.Text))
+            p.drawText(b, Qt.AlignCenter, self._button)
+
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         r = self.image_rect()
         if self._img is None or self._img.isNull():
-            p.setPen(QColor("#888888"))
-            p.drawText(self.rect(), Qt.AlignCenter | Qt.TextWordWrap, self._message)
+            self._paint_message(p)
             return
         for i, a in enumerate((26, 18, 10)):
             p.setPen(Qt.NoPen)

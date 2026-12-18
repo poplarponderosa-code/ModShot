@@ -142,6 +142,15 @@ QPushButton#StatCard:checked {{ background: {c['accent_soft']}; border: 1px soli
 QFrame#ExportCard {{ background: {c['card']}; border: 1px solid {c['border']}; border-radius: 10px; }}
 QToolButton#StepHeader {{ background: transparent; border: none; text-align: left; padding: 0; }}
 QLabel#StepTitle {{ font-weight: 600; font-size: 10.5pt; }}
+QFrame#TourCard {{ background: {c['card_open']}; border: 2px solid {c['accent']}; border-radius: 12px; }}
+QLabel#TourCount {{ color: {c['accent']}; font-weight: 700; font-size: 8.5pt; }}
+QPushButton#UseCard {{ background: {c['card']}; border: 1px solid {c['border']}; border-radius: 10px;
+    padding: 0; text-align: left; }}
+QPushButton#UseCard:hover {{ border-color: {c['accent']}; }}
+QPushButton#UseCard:checked {{ background: {c['accent_soft']}; border: 2px solid {c['accent']}; font-weight: normal; }}
+QLabel#UseTick {{ border: 1.5px solid {c['off']}; border-radius: 11px; color: {c['accent_text']};
+    font-weight: 700; }}
+QLabel#UseTick[on="true"] {{ background: {c['accent']}; border-color: {c['accent']}; }}
 QLabel#StepSummary {{ color: {c['muted']}; font-size: 9pt; }}
 QLabel#Badge {{ background: {c['accent_soft']}; color: {c['accent']}; border-radius: 13px;
     font-weight: 700; min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; }}

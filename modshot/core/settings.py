@@ -49,6 +49,7 @@ class Settings(Record):
     guides: dict = field(default_factory=lambda: dict(GUIDE_DEFAULTS))   # one setting for every format
     text_outline: dict = field(default_factory=lambda: dict(TEXT_OUTLINE_DEFAULT))   # last used, for new text
     tips_seen: list = field(default_factory=list)   # one-time tips answered with "Got it"
+    uses: list = field(default_factory=list)        # what it's used for (the tour's first question)
     backup_dir: str = ""             # where Library backs screenshots up to
     youtube_dir: str = ""            # where YouTube thumbnails are exported
     library_view: str = "large"      # like picker_view, for Library

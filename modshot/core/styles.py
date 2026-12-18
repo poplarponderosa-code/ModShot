@@ -57,10 +57,13 @@ def _title(mod: ModProject, **kw) -> TextLayer:
     return t
 
 
+LOGO_X = 0.14          # top left by default (Label, whose title is top left, puts it top right)
+
+
 def _logo(brand: BrandKit, outline: bool = True, **kw) -> ImageLayer | None:
     if not brand.logo_file:
         return None
-    layer = ImageLayer(id="logo", file=brand.logo_file, brand_logo=True, x=0.86, y=0.14, width=0.2,
+    layer = ImageLayer(id="logo", file=brand.logo_file, brand_logo=True, x=LOGO_X, y=0.14, width=0.2,
                        outline=Outline(enabled=outline and brand.logo_outline, color=brand.logo_outline_color,
                                        width=brand.logo_outline_width))
     for k, v in kw.items():
@@ -90,7 +93,7 @@ def build(preset: str, brand: BrandKit, mod: ModProject) -> Layout:
                        banner=Banner(enabled=True, color=box, opacity=1.0, width=0.0, per_line=True,
                                      pad_x=0.35, pad_y=0.25))
         title.role = "label"        # keeps its own font when the title font changes
-        return _layout("Label", title, _logo(brand))
+        return _layout("Label", title, _logo(brand, x=1 - LOGO_X))
     layout = _layout("Clean", _title(mod, size=0.14, y=0.80, outline=outline, shadow=soft), _logo(brand))
     if preset == "Framed":
         layout.preset = "Framed"

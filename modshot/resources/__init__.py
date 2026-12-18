@@ -1,4 +1,4 @@
-"""Bundled files (icon, the tour's sample picture). Works both from source and inside a PyInstaller build."""
+"""Bundled files (icon, the tour's placeholder picture). Works both from source and inside a PyInstaller build."""
 from __future__ import annotations
 
 import sys
@@ -17,6 +17,6 @@ def icon_path() -> Path | None:
     return p if p.exists() else None
 
 
-def sample_path() -> Path:
-    """The tour's sample picture (drawn by tools/make_sample.py)."""
-    return resource_dir() / "sample.jpg"
+def tour_picture_path() -> Path:
+    """The tour's plain placeholder picture (drawn by tools/make_tour_picture.py)."""
+    return resource_dir() / "tour_picture.jpg"

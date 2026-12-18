@@ -263,7 +263,7 @@ def test_builtin_presets(fonts):
 def test_branded_layout_follows_thumbnail_until_edited():
     m = mod()
     logo = m.branded.layers[1]
-    assert logo.x == pytest.approx(1 - (1 - 0.86) * 9 / 16)                 # stays in its corner
+    assert logo.x == pytest.approx(0.14 * 9 / 16)                           # stays in its corner
     assert logo.width == pytest.approx(0.2 * 9 / 16)                        # same size in height terms
     assert m.branded.layers[0].size == m.thumb_layout.layers[0].size
     m.thumb_layout.layers[0].size = 0.2

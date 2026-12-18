@@ -27,6 +27,39 @@ def open_folder(folder) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
 
 
+def show_files(paths) -> None:
+    """Open File Explorer on the files' folder with the files selected, so new exports
+    are easy to spot whatever the folder is sorted by."""
+    paths = [Path(p) for p in paths if Path(p).exists()]
+    if not paths:
+        return
+    if os.name != "nt":
+        open_folder(paths[0].parent)
+        return
+    try:
+        import ctypes
+        sh, ole = ctypes.windll.shell32, ctypes.windll.ole32
+        sh.ILCreateFromPathW.restype = ctypes.c_void_p
+        sh.ILCreateFromPathW.argtypes = [ctypes.c_wchar_p]
+        sh.ILFree.argtypes = [ctypes.c_void_p]
+        sh.SHOpenFolderAndSelectItems.argtypes = [ctypes.c_void_p, ctypes.c_uint,
+                                                  ctypes.POINTER(ctypes.c_void_p), ctypes.c_ulong]
+        ole.CoInitialize(None)
+        folder = sh.ILCreateFromPathW(str(paths[0].parent))
+        items = [sh.ILCreateFromPathW(str(p)) for p in paths]
+        try:
+            arr = (ctypes.c_void_p * len(items))(*items)
+            if sh.SHOpenFolderAndSelectItems(folder, len(items), arr, 0) != 0:
+                raise OSError
+        finally:
+            for pidl in [folder, *items]:
+                if pidl:
+                    sh.ILFree(pidl)
+    except Exception:
+        import subprocess
+        subprocess.Popen(f'explorer /select,"{paths[0]}"')
+
+
 class FolderRow(QWidget):
     def __init__(self, title: str, path: str, hint: str = "", parent=None):
         super().__init__(parent)

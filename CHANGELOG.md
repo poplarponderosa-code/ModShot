@@ -36,7 +36,11 @@ Phase 4, polish:
 - **Real size:** a button above the canvas shows the thumbnail as big as people see it: 218 px in the Paradox Mods list (measured on the site at 1920 px wide; you can change it), or YouTube's search results, home page and suggested videos, with the video's length on it.
 - **Where it appears (maps):** the PDX Mods badge on the thumbnail, where it sits in the game's Select Map list (on by default), and the loading screen over a heavily blurred Preview Image, with the game's logo and tip box (off by default). Both have a switch above the canvas and are never in the exported images.
 - **Checks before export:** the export window lists what meets Paradox Mods' or YouTube's rules and what may look wrong: text or images under the PDX badge or the video's length, cut off at an edge, too small to read at real size, or a picture enlarged past its screenshot's own size. A missing screenshot stops the export until it's fixed.
-- **A short tour** on first start: four steps over the real editor with a built-in sample mod that's never saved or exported. Skip ends it; Help (the ? next to Settings) shows it again, brings back the one-time tips, and says which version you have.
+- **The tour:** on first start ModShot asks what you'll make (code mods, maps, assets, YouTube videos, the screenshot library) and shows only those tours. A tab whose tour you didn't pick offers it once, the first time you open it. The Mods and YouTube tours run over the real editor with a plain placeholder picture and logo, never saved or exported. Help (the ? next to Settings) runs it again, brings back the one-time tips, and says which version you have.
+- **The logo starts top left** in new layouts (top right in Label, whose title is top left).
+- **Empty pictures** show a "Pick a screenshot…" button.
+- **The loading screen** blur is smooth, not blocky.
+- **After exporting**, "Show files" opens File Explorer with the new files selected, and replaced files get today's dates, so sorting by date shows them first.
 
 ## 1.9.0
 Works with Video Thumbnail Overlay 0.3.0.

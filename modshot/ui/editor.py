@@ -5,6 +5,7 @@ Everything is autosaved (no Save button). Undo and redo cover the whole mod.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from PIL import Image
@@ -55,6 +56,7 @@ class ModEditor(QWidget):
     REAL_TIP = "See the thumbnail at the size it appears in the Paradox Mods list"
     layers_shown = True
     sample = False                  # the tour's sample: never saved or exported
+    _tour_logo = None
 
     def __init__(self, ctx: AppContext, parent=None):
         super().__init__(parent)
@@ -247,6 +249,16 @@ class ModEditor(QWidget):
         lay.addStretch(1)
         scroll.setWidget(inner)
         return scroll
+
+    def render_ctx(self):
+        """What drawing needs. The tour's sample shows a placeholder logo, never the user's."""
+        rc = self.ctx.render_ctx(self.mod.name if self.mod else "")
+        if self.sample:
+            from .tour import TOUR_LOGO, placeholder_logo
+            if self._tour_logo is None:
+                self._tour_logo = placeholder_logo()
+            rc = replace(rc, brand_logo=TOUR_LOGO, images={**rc.images, TOUR_LOGO: self._tour_logo})
+        return rc
 
     # ------------------------------------------------------------------ opening
     def open(self, mod: ModProject, sample: bool = False):
@@ -762,7 +774,7 @@ class ModEditor(QWidget):
         w, h = self._render_size
         captions = styles.captions_for(self.ctx.settings.brand, self.mod, pic) if self.current[0] == "preview" else []
         layout = self.current_layout() or Layout()
-        img, hits = render(src[0], pic.crop, layout, w, h, self.ctx.render_ctx(self.mod.name), pic.boost, captions,
+        img, hits = render(src[0], pic.crop, layout, w, h, self.render_ctx(), pic.boost, captions,
                            fast=self._dragging, tone=pic.tone(), spot=pic.spot())
         self.canvas.set_image(pil_to_qimage(img), hits)
         self.canvas.set_spot(self.spot_point())
@@ -777,7 +789,7 @@ class ModEditor(QWidget):
         if src is None:
             return None
         captions = styles.captions_for(self.ctx.settings.brand, self.mod, pic) if self.current[0] == "preview" else []
-        img, _ = render(src[0], pic.crop, self.current_layout() or Layout(), w, h, self.ctx.render_ctx(self.mod.name),
+        img, _ = render(src[0], pic.crop, self.current_layout() or Layout(), w, h, self.render_ctx(),
                         pic.boost, captions, tone=pic.tone(), spot=pic.spot())
         return img
 
@@ -846,18 +858,16 @@ class ModEditor(QWidget):
     def source_or_message(self, pic):
         """The picture's proxies, or None after saying on the canvas why there are none yet."""
         if not pic.shot:
-            self.canvas.set_message("Click here to pick a screenshot")
+            self.canvas.set_message("", "Pick a screenshot…")
             return None
         src = self.sources.get(pic.shot)
         if src is None:
             if pic.shot in self._loading_paths:
                 self.canvas.set_message("Opening the screenshot…")
             elif not Path(pic.shot).is_file():
-                self.canvas.set_message(f"{Path(pic.shot).name} can't be found.\nClick here to pick another "
-                                        f"screenshot.")
+                self.canvas.set_message(f"{Path(pic.shot).name} can't be found.", "Pick another screenshot…")
             elif pic.shot in self._failed_paths:
-                self.canvas.set_message(f"Couldn't open {Path(pic.shot).name}.\nClick here to pick another "
-                                        f"screenshot.")
+                self.canvas.set_message(f"Couldn't open {Path(pic.shot).name}.", "Pick another screenshot…")
             else:
                 self._load_source(pic.shot)
                 self.canvas.set_message("Opening the screenshot…")
@@ -930,7 +940,7 @@ class ModEditor(QWidget):
         if src is None:
             img = Image.new("RGB", (w, h), (90, 94, 100))
         else:
-            img, _ = render(src[1], pic.crop, lay, w * 2, h * 2, self.ctx.render_ctx(self.mod.name), pic.boost,
+            img, _ = render(src[1], pic.crop, lay, w * 2, h * 2, self.render_ctx(), pic.boost,
                             caps, fast=True, tone=pic.tone(), spot=pic.spot())
             img = img.resize((w, h), Image.BILINEAR)
         if kind == "thumb":
