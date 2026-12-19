@@ -141,6 +141,8 @@ QPushButton#StatCard:hover {{ border-color: {c['muted']}; }}
 QPushButton#StatCard:checked {{ background: {c['accent_soft']}; border: 1px solid {c['accent']}; }}
 QFrame#ExportCard {{ background: {c['card']}; border: 1px solid {c['border']}; border-radius: 10px; }}
 QToolButton#StepHeader {{ background: transparent; border: none; text-align: left; padding: 0; }}
+QFrame#Popup {{ background: {c['panel']}; border: 1px solid {c['border']}; }}
+QScrollArea#PopupScroll, QWidget#PopupInner {{ background: transparent; border: none; }}
 QLabel#StepTitle {{ font-weight: 600; font-size: 10.5pt; }}
 QFrame#TourCard {{ background: {c['card_open']}; border: 2px solid {c['accent']}; border-radius: 12px; }}
 QLabel#TourCount {{ color: {c['accent']}; font-weight: 700; font-size: 8.5pt; }}

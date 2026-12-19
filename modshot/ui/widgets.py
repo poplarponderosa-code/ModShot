@@ -154,7 +154,7 @@ class ThemeSwitch(ToggleSwitch):
 
 
 class ColorButton(QPushButton):
-    """A swatch that opens a colour picker."""
+    """A swatch that opens the colour picker (colour_picker.py)."""
     colorChanged = Signal(str)
 
     def __init__(self, color="#FFFFFF", accessible_name="Colour", parent=None):
@@ -179,11 +179,22 @@ class ColorButton(QPushButton):
                            f" border-radius: 6px; padding: 0; }}")
 
     def _pick(self):
-        c = QColorDialog.getColor(QColor(self._color), self.window(), self.accessibleName())
-        if c.isValid():
-            self._color = c.name().upper()
-            self._apply()
-            self.colorChanged.emit(self._color)
+        from .colour_picker import ColourPopup
+        pop = ColourPopup(self, self._color, self.accessibleName())
+        pop.chosen.connect(self._chosen)
+        pop.popup()
+        return pop
+
+    def _chosen(self, colour: str):
+        if colour != self._color.upper():
+            w = self.parentWidget()             # the editor it's in, if any, remembers the colour
+            while w is not None and not hasattr(w, "note_colour"):
+                w = w.parentWidget()
+            if w is not None:
+                w.note_colour(colour)
+        self._color = colour
+        self._apply()
+        self.colorChanged.emit(colour)
 
 
 class SliderRow(QWidget):
@@ -697,7 +708,10 @@ class SizePicker(QWidget):
 # ---------------------------------------------------------------------------
 
 def set_usual_colours(colours: list[str]) -> None:
-    """Show the brand kit's usual colours as custom colours in every colour picker."""
+    """Offer the brand kit's usual colours in every colour picker, and as custom colours
+    in the full colour window."""
+    from . import colour_picker
+    colour_picker.set_usual(colours)
     for i in range(16):
         c = colours[i] if i < len(colours) else "#FFFFFF"
         QColorDialog.setCustomColor(i, QColor(c))
@@ -820,7 +834,7 @@ class ColourRow(QWidget):
             add.setFixedSize(30, 30)
             add.setToolTip("Add a usual colour")
             add.setAccessibleName("Add a usual colour")
-            add.clicked.connect(self._add)
+            add.clicked.connect(lambda: self._add(add))
             self._lay.addWidget(add)
         self._lay.addStretch(1)
 
@@ -834,12 +848,16 @@ class ColourRow(QWidget):
             self._build()
             self.changed.emit(self.colours())
 
-    def _add(self):
-        c = QColorDialog.getColor(QColor("#FFFFFF"), self.window(), "Add a usual colour")
-        if c.isValid():
-            self._colours.append(c.name().upper())
-            self._build()
-            self.changed.emit(self.colours())
+    def _add(self, button):
+        from .colour_picker import ColourPopup
+        pop = ColourPopup(button, "", "Add a usual colour")
+        pop.chosen.connect(self._added)
+        pop.popup()
+
+    def _added(self, colour: str):
+        self._colours.append(colour)
+        self._build()
+        self.changed.emit(self.colours())
 
 
 class NumberBox(QSpinBox):

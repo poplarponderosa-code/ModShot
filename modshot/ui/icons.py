@@ -100,10 +100,6 @@ def _draw(name: str, p: QPainter) -> None:
     elif name == "close":
         p.drawLine(QPointF(6.5, 6.5), QPointF(17.5, 17.5))
         p.drawLine(QPointF(17.5, 6.5), QPointF(6.5, 17.5))
-    elif name == "no-colour":
-        # A colour swatch with a line through it: "no accent colour".
-        p.drawRoundedRect(QRectF(4.5, 4.5, 15, 15), 3, 3)
-        p.drawLine(QPointF(6, 18), QPointF(18, 6))
     elif name == "more":
         p.save()
         p.setBrush(p.pen().color())
@@ -128,7 +124,7 @@ def _draw(name: str, p: QPainter) -> None:
 
 
 NAMES = ("chevron-down", "chevron-up", "chevron-left", "chevron-right", "undo", "redo", "grid", "settings",
-         "sun", "moon", "plus", "close", "no-colour", "more", "check", "folder",
+         "sun", "moon", "plus", "close", "more", "check", "folder",
          "rotate", "reset", "help")
 
 

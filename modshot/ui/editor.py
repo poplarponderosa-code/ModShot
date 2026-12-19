@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPus
 
 from ..core import exporting, library
 from ..core import layout as shared
-from ..core import projects, shapes, shotfile, styles
+from ..core import palettes, projects, shapes, shotfile, styles
 from ..core.history import History
 from ..core.model import (MAX_PREVIEWS, PREVIEW, PREVIEW_ASPECT, THUMB, THUMB_ASPECT, TONE_FIELDS, Crop,
                           ImageLayer, Layout, ModProject, TextLayer, fit_crop, pan_crop, zoom_crop)
@@ -31,11 +31,9 @@ from .panels import (GuidesBar, ImageSection, LayersSection, PictureSection, Pre
                      TextSection, new_image_layer, new_shape_layer, new_text_layer)
 from .shot_picker import pick_shot, pick_shots
 from .tips import MOVE_LAYER, Tip
-from .widgets import KIND_TIPS, ColorButton, FontCombo, Segmented, UndoBar, icon_tool, label, pil_to_qimage
+from .widgets import KIND_TIPS, FontCombo, Segmented, UndoBar, label, pil_to_qimage
 
-ACCENT_TIP = "Accent colour: used for banner and label boxes and the frame border on this mod."
-NO_ACCENT_TIP = ("Remove the accent colour. Banner and label boxes and the frame go back to your brand kit's "
-                 "usual colours.")
+from .colour_picker import PaletteButton, set_project
 from .workers import load_source, run_job
 
 TILE = 150          # filmstrip tile width in px
@@ -171,16 +169,13 @@ class ModEditor(QWidget):
         self.title_font = FontCombo(self.ctx.fonts, "Title font")
         self.title_font.fontChosen.connect(self._title_font)
         lay.addWidget(self.title_font)
-        accent_label = QLabel("Accent")
-        accent_label.setToolTip(ACCENT_TIP)
-        lay.addWidget(accent_label)
-        self.accent = ColorButton("#FFFFFF", "Accent colour")
-        self.accent.colorChanged.connect(self._accent)
-        lay.addWidget(self.accent)
-        self.no_accent = icon_tool("no-colour", NO_ACCENT_TIP)
-        self.no_accent.setAccessibleName("Remove the accent colour")
-        self.no_accent.clicked.connect(lambda: self._accent(""))
-        lay.addWidget(self.no_accent)
+        tip = f"Palette: a set of colours for this {self.NAME_OF}, offered in every colour picker."
+        palette_label = QLabel("Palette")
+        palette_label.setToolTip(tip)
+        lay.addWidget(palette_label)
+        self.palette_button = PaletteButton(tip)
+        self.palette_button.paletteChosen.connect(self._palette)
+        lay.addWidget(self.palette_button)
         self.undo_bar = UndoBar()
         self.undo_bar.undo.connect(self.undo)
         self.undo_bar.redo.connect(self.redo)
@@ -264,6 +259,7 @@ class ModEditor(QWidget):
     def open(self, mod: ModProject, sample: bool = False):
         self.mod = mod
         self.sample = sample
+        set_project(lambda: self.mod)
         self._written.clear()
         self._designs = self._design_states()
         self._failed_paths.clear()
@@ -281,10 +277,7 @@ class ModEditor(QWidget):
         self.name.setText(m.name)
         self._load_name_extra()
         self.title_font.set_font(m.title_family, m.title_style)
-        self.accent.set_color(m.accent or "#FFFFFF")
-        self.no_accent.setEnabled(bool(m.accent))
-        self.accent.setToolTip(ACCENT_TIP + (f" Now {m.accent}." if m.accent else " None set: your brand kit's "
-                                                                                  "usual colours are used."))
+        self.palette_button.set_palette(m.palette)
 
     def close_mod(self):
         self.flush()
@@ -559,12 +552,26 @@ class ModEditor(QWidget):
             self.mod.set_title_font(family, style)
             self.structure_edited()
 
-    def _accent(self, colour):
+    def _palette(self, palette):
+        """Another palette, or none: only what the colour pickers offer changes."""
         if self.mod is None:
             return
-        styles.change_accent(self.ctx.settings.brand, self.mod, colour)
-        self._load_top_bar()
+        self.mod.palette = palette
+        self.palette_button.set_palette(palette)
         self.structure_edited()
+
+    def apply_palette(self):
+        if self.mod is None:
+            return
+        if styles.apply_palette(self.mod):
+            self.structure_edited()
+        else:
+            self.message.emit("Nothing to recolour: this style has no banner, label boxes or frame.")
+
+    def note_colour(self, colour: str):
+        """A colour picked for something in this project (widgets.ColorButton)."""
+        if self.mod is not None:
+            palettes.note_used(self.mod, colour)
 
     # ------------------------------------------------------------------ guides
     def guides_edited(self):

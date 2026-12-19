@@ -17,6 +17,11 @@ def icon_path() -> Path | None:
     return p if p.exists() else None
 
 
+def palettes_path() -> Path:
+    """The built-in palettes (Color Hunt's top 50 of 2026)."""
+    return resource_dir() / "palettes.json"
+
+
 def tour_picture_path() -> Path:
     """The tour's plain placeholder picture (drawn by tools/make_tour_picture.py)."""
     return resource_dir() / "tour_picture.jpg"

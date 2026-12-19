@@ -245,6 +245,9 @@ class StyleSection(Section):
         save.setToolTip("Save the current look as a style you can reuse on other mods.")
         save.clicked.connect(self._save)
         self.add(save)
+        self.palette_apply = QPushButton("Apply palette")
+        self.palette_apply.clicked.connect(editor.apply_palette)
+        self.add(self.palette_apply)
         self.hidden = label("", muted=True, wrap=True)
         self.add(self.hidden)
 
@@ -272,6 +275,11 @@ class StyleSection(Section):
             return
         self._loading = True
         self._fill_mine()
+        has = bool(self.ed.mod.palette.colors)
+        self.palette_apply.setEnabled(has)
+        self.palette_apply.setToolTip(
+            "Banner and label boxes and the frame take the palette's first colour; text on boxes turns black or white"
+            if has else "Choose a palette at the top first")
         b = lay.border
         self.frame.switch.setChecked(b.enabled)
         self.frame_col.set_color(b.color)
@@ -536,7 +544,7 @@ class TextSection(Section):
         self.add(hline())
         self.bn_col = ColorButton("#000000", "Banner colour")
         self.banner = SwitchRow("Banner", False, [self.bn_col])
-        self.banner.setToolTip("A box behind the text (its colour follows the accent colour)")
+        self.banner.setToolTip("A box behind the text")
         self.banner.switch.toggled.connect(lambda on: self._sub("banner", "enabled", on))
         self.bn_col.colorChanged.connect(lambda c: self._sub("banner", "color", c))
         self.add(self.banner)

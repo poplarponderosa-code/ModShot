@@ -120,6 +120,20 @@ Start with **New Mod** and a **Map / Asset** switch. The switch only changes def
 - **Label preset:** bold sans-serif in caps, wide letter spacing, a solid box on each line with dark text, left-aligned in the top-left. Joins Clean, Banner and Framed.
 - **Picture boost:** a small saturation and contrast slider for the screenshot.
 
+**Palette (replaces Accent)**
+
+- **Rename:** the toolbar's **Accent** becomes **Palette**. Each mod has one palette, or **No palette**. YouTube projects get one too once YouTube mode exists.
+- **Choosing a palette:** a picker showing **50 built-in palettes** (Color Hunt's top 50 of 2026, four colours each, shipped in `palettes.json`), plus **Paste a Color Hunt link**: ModShot reads the four hex codes from the link itself (e.g. `colorhunt.co/palette/f9ed69f08a5db83b5e6a2c70`), with nothing downloaded.
+- **What it does:** a palette's colours are offered in every colour picker. It doesn't recolour anything on its own. An optional **Apply palette** button recolours the current style: banner and label boxes and the frame border take the palette's first colour, and text on boxes switches to black or white, whichever reads better.
+- **Every colour picker shows, in order:**
+  1. black and white
+  2. the mod's palette
+  3. the brand kit's usual colours
+  4. colours already used in this mod (up to about 8, newest first, no repeats)
+  5. **More colours…**, which opens the full colour window
+- **Tooltip:** "Palette: a set of colours for this mod, offered in every colour picker."
+- **Shared format:** none. The palette is stored in the mod project file only.
+
 **Phase 3 additions: shapes, spotlight and split layouts** (from a reference YouTube thumbnail with a curved arrow and a darkened surround)
 
 - **Shapes:** a small built-in set (curved arrow, straight arrow, circle, underline, map pin), placed like a logo: move, resize, rotate, flip, a fill colour, and the same outline as images. No drawing tools.

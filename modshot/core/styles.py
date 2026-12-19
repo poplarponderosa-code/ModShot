@@ -30,18 +30,19 @@ def text_on(box_color: str) -> str:
     return "#1B1D21" if luminance(box_color) > 0.4 else "#FFFFFF"
 
 
-def box_colour(brand: BrandKit, mod: ModProject) -> str:
-    """Banner box / frame colour: the mod's accent, else the first usual colour."""
-    if mod.accent:
-        return mod.accent
+def black_or_white(box_color: str) -> str:
+    """Whichever has more contrast on this colour."""
+    lum = luminance(box_color)
+    return "#000000" if (lum + 0.05) / 0.05 >= 1.05 / (lum + 0.05) else "#FFFFFF"
+
+
+def box_colour(brand: BrandKit) -> str:
+    """A new style's banner box / frame colour: the first usual colour."""
     return brand.colors[0] if brand.colors else "#1B1D21"
 
 
-def label_box_colour(brand: BrandKit, mod: ModProject) -> str:
-    """Label boxes are light with dark text unless an accent is set: the first light
-    usual colour, else white."""
-    if mod.accent:
-        return mod.accent
+def label_box_colour(brand: BrandKit) -> str:
+    """Label boxes are light with dark text: the first light usual colour, else white."""
     return next((c for c in brand.colors if luminance(c) > 0.4), "#FFFFFF")
 
 
@@ -82,12 +83,12 @@ def build(preset: str, brand: BrandKit, mod: ModProject) -> Layout:
     soft = Shadow(enabled=True, color="#000000", opacity=0.55, offset_x=0.004, offset_y=0.006, blur=0.012)
     outline = Outline(enabled=True, color="#000000", width=0.006)
     if preset == "Banner":
-        box = box_colour(brand, mod)
+        box = box_colour(brand)
         title = _title(mod, size=0.13, y=0.80, color=text_on(box),
                        banner=Banner(enabled=True, color=box, opacity=0.6, width=1.0))
         return _layout("Banner", title, _logo(brand))
     if preset == "Label":
-        box = label_box_colour(brand, mod)
+        box = label_box_colour(brand)
         title = _title(mod, size=0.085, align="left", x=0.07, y=0.11, color=text_on(box), all_caps=True,
                        letter_spacing=0.12, font_family=LABEL_FONT[0], font_style=LABEL_FONT[1],
                        banner=Banner(enabled=True, color=box, opacity=1.0, width=0.0, per_line=True,
@@ -98,7 +99,7 @@ def build(preset: str, brand: BrandKit, mod: ModProject) -> Layout:
     if preset == "Framed":
         layout.preset = "Framed"
         layout.border.enabled = True
-        layout.border.color = box_colour(brand, mod)
+        layout.border.color = box_colour(brand)
         layout.border.width = 0.014
     return layout
 
@@ -207,24 +208,18 @@ def copy_layout(layout: Layout) -> Layout:
     return copy.deepcopy(layout)
 
 
-def recolour(layout: Layout, old: str, new: str) -> None:
-    """After the accent (box) colour changes: banner boxes and the frame that used
-    the old colour take the new one; text that contrasted with it is updated too."""
-    if not old or not new or old.upper() == new.upper():
-        return
-    for _, layer in layout.drawable():
-        if isinstance(layer, TextLayer) and layer.banner.color.upper() == old.upper():
-            layer.banner.color = new
-            if layer.color.upper() == text_on(old).upper():
-                layer.color = text_on(new)
-    if layout.border.color.upper() == old.upper():
-        layout.border.color = new
-
-
-def change_accent(brand: BrandKit, mod: ModProject, accent: str) -> None:
-    """Set (or clear) the mod's accent colour and recolour what used the old one."""
-    old_box, old_label = box_colour(brand, mod), label_box_colour(brand, mod)
-    mod.accent = accent
-    for layout in mod.layouts():
-        recolour(layout, old_box, box_colour(brand, mod))
-        recolour(layout, old_label, label_box_colour(brand, mod))
+def apply_palette(project) -> bool:
+    """Recolour the project's style from its palette: boxes and the frame take the first
+    colour, and text on boxes turns black or white. False if there was nothing to recolour."""
+    if not project.palette.colors:
+        return False
+    colour, found = project.palette.colors[0], False
+    for layout in project.layouts():
+        for _, layer in layout.drawable():
+            if isinstance(layer, TextLayer) and layer.banner.enabled:
+                layer.banner.color, layer.color, layer.line_colors = colour, black_or_white(colour), []
+                found = True
+        if layout.border.enabled:
+            layout.border.color = colour
+            found = True
+    return found

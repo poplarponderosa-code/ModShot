@@ -257,10 +257,3 @@ def test_youtube_export_replaces_only_its_own_file(shots, tmp_path):
     plan.recycle = [out / "YouTube_Harbour Town.png"]
     with pytest.raises(exporting.ExportError):
         exporting.write_exports(items, plan, yt.name, fake, youtube.is_this_export)
-
-
-def test_accent_works_on_a_youtube_thumbnail():
-    yt = youtube.create("Harbour", BrandKit(), "Arial", preset="Banner")
-    styles.change_accent(BrandKit(), yt, "#FF0000")
-    assert yt.layout.layers[0].banner.color == "#FF0000"
-    assert isinstance(ModProject().layouts(), list) and time.time() - yt.modified < 60

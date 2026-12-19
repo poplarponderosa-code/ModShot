@@ -15,6 +15,7 @@ files saved by a newer ModShot (or by Photo Mode Overlay) lose nothing.
 from __future__ import annotations
 
 import copy
+import re
 import time
 import uuid
 from dataclasses import dataclass, field, fields
@@ -463,6 +464,18 @@ def _set_title_font(project, family: str, style: str) -> None:
 
 
 @dataclass
+class Palette(Record):
+    """A project's palette; no colours = "No palette"."""
+    name: str = ""
+    colors: list = field(default_factory=list)
+    source: str = ""                # where it came from (a link)
+    extra: dict = field(default_factory=dict)
+
+    def _read_list(self, key, value):
+        return [c.upper() for c in value if isinstance(c, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", c)][:8]
+
+
+@dataclass
 class ModProject(Record):
     format_version: int = PROJECT_VERSION
     id: str = ""
@@ -470,7 +483,8 @@ class ModProject(Record):
     kind: str = "map"               # "map" or "asset": only changes defaults
     title_family: str = ""
     title_style: str = "Regular"
-    accent: str = ""                # optional, "#RRGGBB"
+    palette: Palette = field(default_factory=Palette)    # offered in every colour picker; empty = none
+    recent_colors: list = field(default_factory=list)    # picked in this project, newest first
     thumb: Picture = field(default_factory=Picture)
     thumb_layout: Layout = field(default_factory=Layout)
     branded: Layout = field(default_factory=Layout)      # the 16:9 branded preview layout
@@ -484,7 +498,7 @@ class ModProject(Record):
 
     @classmethod
     def children(cls):
-        return {"thumb": Picture, "thumb_layout": Layout, "branded": Layout, "export": ExportPrefs}
+        return {"palette": Palette, "thumb": Picture, "thumb_layout": Layout, "branded": Layout, "export": ExportPrefs}
 
     def _read_list(self, key, value):
         if key == "previews":
@@ -582,7 +596,8 @@ class YouTubeProject(Record):
     name: str = ""
     title_family: str = ""
     title_style: str = "Regular"
-    accent: str = ""
+    palette: Palette = field(default_factory=Palette)
+    recent_colors: list = field(default_factory=list)
     split: Split = field(default_factory=Split)
     slots: list = field(default_factory=list)       # pictures; ones beyond the split's count are kept
     layout: Layout = field(default_factory=Layout)
@@ -593,7 +608,7 @@ class YouTubeProject(Record):
 
     @classmethod
     def children(cls):
-        return {"split": Split, "layout": Layout, "export": YouTubePrefs}
+        return {"palette": Palette, "split": Split, "layout": Layout, "export": YouTubePrefs}
 
     def _read_list(self, key, value):
         if key == "slots":

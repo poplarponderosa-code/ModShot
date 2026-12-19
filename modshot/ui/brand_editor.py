@@ -218,8 +218,8 @@ class ColoursSection(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
         lay.addWidget(label("Usual colours", field=True))
-        lay.addWidget(label("Shown first in every colour picker. The first one colours banner boxes "
-                            "and frames when a mod has no accent colour.", muted=True, wrap=True))
+        lay.addWidget(label("Offered in every colour picker. The first one colours banner boxes "
+                            "and frames in new styles.", muted=True, wrap=True))
         self.row = ColourRow(brand.colors)
         self.row.changed.connect(self._changed)
         lay.addWidget(self.row)

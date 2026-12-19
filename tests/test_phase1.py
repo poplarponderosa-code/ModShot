@@ -249,9 +249,9 @@ def test_builtin_presets(fonts):
     assert label.all_caps and label.letter_spacing > 0 and label.align == "left"
     assert label.banner.per_line and label.banner.opacity == 1.0 and label.x < 0.2 and label.y < 0.2
     assert label.banner.color == "#FFFFFF" and label.color == "#1B1D21"   # solid box, dark text
-    m.accent = "#C0392B"
-    assert styles.build("Banner", b, m).layers[0].banner.color == "#C0392B"
-    assert styles.build("Framed", b, m).border.color == "#C0392B"
+    m.palette.colors = ["#C0392B"]                                       # a palette recolours nothing by itself
+    assert styles.build("Banner", b, m).layers[0].banner.color == "#1B1D21"
+    assert styles.build("Framed", b, m).border.color == "#1B1D21"
     scratch = styles.scratch(b, m)
     t = scratch.layers[0]
     assert not (t.outline.enabled or t.shadow.enabled or t.banner.enabled or scratch.border.enabled)
@@ -538,20 +538,6 @@ def test_edited_ago():
     assert ago(now - 30 * 3600, now) == "yesterday"
     assert "," not in ago(now - 5 * 24 * 3600, now)
     assert ago(now - 400 * 24 * 3600, now).endswith(", 2025")
-
-
-def test_changing_the_accent_recolours_boxes_and_frame():
-    b = brand(colors=["#1B1D21", "#FFFFFF"])
-    m = mod(brand=b)
-    m.thumb_layout = styles.build("Banner", b, m)
-    m.thumb_layout.border.enabled, m.thumb_layout.border.color = True, "#1B1D21"
-    styles.refresh_branded(m)
-    styles.change_accent(b, m, "#F5D76E")                     # a light accent
-    t = m.thumb_layout.layers[0]
-    assert t.banner.color == "#F5D76E" and t.color == "#1B1D21"   # dark text on a light box
-    assert m.thumb_layout.border.color == "#F5D76E" and m.branded.layers[0].banner.color == "#F5D76E"
-    styles.change_accent(b, m, "")                            # cleared: back to the first usual colour
-    assert m.thumb_layout.layers[0].banner.color == "#1B1D21" and m.accent == ""
 
 
 # ---------------------------------------------------------------------------
