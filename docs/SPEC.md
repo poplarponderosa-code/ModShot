@@ -30,7 +30,7 @@ Principles:
 
 - Name
 - Title font (picked fresh for each map or asset)
-- Optional accent colour
+- Optional palette
 
 **Two text styles:**
 
@@ -102,7 +102,7 @@ Start with **New Mod** and a **Map / Asset** switch. The switch only changes def
 
 **Phase 1 details (decided)**
 
-- **Mod projects:** one file per mod in `%APPDATA%\ModShot\Projects\`, autosaved. It holds the name, title font, accent colour, the thumbnail's shot, crop and layout, and the preview shots with their order and styles. The start screen lists recent mods to reopen.
+- **Mod projects:** one file per mod in `%APPDATA%\ModShot\Projects\`, autosaved. It holds the name, title font, palette, the thumbnail's shot, crop and layout, and the preview shots with their order and styles. The start screen lists recent mods to reopen.
 - **Temporary screenshot picker:** until Library arrives in Phase 2, Mod mode picks shots from the Screenshots folder, newest first, with thumbnails. Library replaces it.
 - **Style presets:** **Clean** (logo with white outline; title with outline and soft shadow), **Banner** (title on a semi-transparent band across the image, plus the logo) and **Framed** (Clean plus a thin border). Each can be adjusted after picking.
 - **Start from scratch:** a button that starts a new style from a blank base (no effects) instead of a preset, which can then be saved as the user's own preset.
