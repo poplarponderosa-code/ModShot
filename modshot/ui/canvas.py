@@ -166,7 +166,7 @@ class Canvas(QWidget):
             w, h = self._img.width(), self._img.height()
             sw = min(w, 640)                    # a Gaussian blur on a smaller copy: soft, and quick
             small = self._img.scaledToWidth(sw, Qt.SmoothTransformation)
-            soft = fromqimage(small).convert("RGB").filter(ImageFilter.GaussianBlur(sw * 0.025))
+            soft = fromqimage(small).convert("RGB").filter(ImageFilter.GaussianBlur(sw * 0.015))
             self._blurred = key, pil_to_qimage(soft).scaled(w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         return self._blurred[1]
 

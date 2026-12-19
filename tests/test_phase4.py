@@ -6,7 +6,7 @@ from modshot.core import checks, naming, projects, shotfile, youtube
 from modshot.core.model import THUMB, TextLayer
 from modshot.ui.export_sheet import ExportDialog
 from modshot.ui.real_size import PDX
-from modshot.ui.tour import SAMPLE_NAME, TOUR_LOGO, WELCOME, Tour, WelcomeDialog, areas_for, seen_key
+from modshot.ui.tour import SAMPLE_NAME, TOUR_LOGO, WELCOME, Tour, TourCard, WelcomeDialog, areas_for, seen_key
 from modshot.ui.youtube_export import YouTubeExportDialog
 from test_phase3_ui import T, Y, shown, wait_for, win  # noqa: F401  (fixtures)
 
@@ -176,15 +176,38 @@ def test_youtube_checks(win):  # noqa: F811
 
 # -- the tour ------------------------------------------------------------------------------
 
+def fits(card):
+    """The card shows all of its text, and nothing runs over its edge."""
+    for lb in (card.title, card.text):
+        assert lb.height() >= lb.heightForWidth(lb.width()) > 0
+        assert lb.geometry().bottom() < card.next.geometry().top()
+    assert card.next.geometry().bottom() < card.height() - 8
+
+
+def test_a_card_shrinks_again_after_a_long_step(win):  # noqa: F811
+    card = TourCard(win.central)
+    card.title.setText("A step")
+    card.show()
+    heights = []
+    for words in (10, 80, 10):
+        card.text.setText("word " * words)
+        card.fit()
+        fits(card)
+        heights.append(card.height())
+    assert heights[0] == heights[2] < heights[1]
+
+
 def steps_through(win, tour, area):
     card, n = tour.card, len(tour.steps)
     name = {"mods": "MODS", "youtube": "YOUTUBE", "library": "LIBRARY"}[area]
     assert card.isVisible() and card.count.text() == f"{name} TOUR · 1 OF {n}" and not card.back.isVisible()
     assert tour.shade.target == tour.target_rect()
+    fits(card)
     for i in range(1, n):
         card.next.click()
         assert card.count.text() == f"{name} TOUR · {i + 1} OF {n}"
         assert win.central.rect().contains(card.geometry())
+        fits(card)
     assert card.next.text() == "Done"
 
 
@@ -193,7 +216,7 @@ def test_the_mods_tour_uses_a_sample_that_is_never_saved(win):  # noqa: F811
     win.run_tours(["mods"])
     ed, tour = win.editor, win.tour
     assert isinstance(tour, Tour) and ed.sample and ed.mod.name == SAMPLE_NAME and ed.mod.is_map
-    assert win.stack.currentWidget() is ed and len(ed.mod.previews) == 2 and len(tour.steps) == 5
+    assert win.stack.currentWidget() is ed and len(ed.mod.previews) == 2 and len(tour.steps) == 6
     assert any(getattr(l, "brand_logo", False) for l in ed.mod.thumb_layout.layers)   # a placeholder logo
     assert ed.render_ctx().brand_logo == TOUR_LOGO and TOUR_LOGO in ed.render_ctx().images
     shown(ed)
@@ -204,7 +227,7 @@ def test_the_mods_tour_uses_a_sample_that_is_never_saved(win):  # noqa: F811
     assert tour.target_rect().contains(real)                        # not dimmed
     card = tour.card
     card.back.click()
-    assert card.count.text() == "MODS TOUR · 4 OF 5"
+    assert card.count.text() == "MODS TOUR · 5 OF 6"
     ed.mod.thumb_layout.layers[0].text = "Edited"
     ed.layout_edited()
     ed.flush()
@@ -221,7 +244,7 @@ def test_the_mods_tour_uses_a_sample_that_is_never_saved(win):  # noqa: F811
 def test_assets_get_no_map_steps(win):  # noqa: F811
     win.ctx.settings.uses = ["assets", "youtube"]
     win.run_tours(["mods"])
-    assert not win.editor.mod.is_map and len(win.tour.steps) == 4
+    assert not win.editor.mod.is_map and len(win.tour.steps) == 5
     assert not any("map" in s.title.lower() for s in win.tour.steps)
     win.tour.card.skip.click()
     assert win.tour is None and win.editor.mod is None
@@ -232,6 +255,7 @@ def test_the_youtube_tour(win):  # noqa: F811
     ed, tour = win.youtube_editor, win.tour
     assert ed.sample and win.stack.currentWidget() is ed
     shown(ed)
+    assert any(s.targets() == [ed.palette_button] for s in tour.steps) and ed.mod.palette.colors
     steps_through(win, tour, "youtube")
     win.open_youtube_export()
     assert "can't be exported" in win.toast.text.text()

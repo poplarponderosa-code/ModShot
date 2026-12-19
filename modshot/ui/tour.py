@@ -12,12 +12,12 @@ from dataclasses import dataclass, replace
 from typing import Callable
 
 from PIL import Image, ImageDraw, ImageFont
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QAbstractScrollArea, QDialog, QFrame, QGraphicsDropShadowEffect, QGridLayout,
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPalette, QPen
+from PySide6.QtWidgets import (QAbstractScrollArea, QApplication, QDialog, QFrame, QGraphicsDropShadowEffect, QGridLayout,
                                QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget)
 
-from ..core import projects, youtube
+from ..core import palettes, projects, youtube
 from ..core.fonts import pick_default, split_key
 from ..core.model import Crop
 from ..resources import tour_picture_path
@@ -86,6 +86,7 @@ def sample_mod(ctx, is_map: bool = True):
     """The Mods tour's sample: the placeholder picture as the thumbnail and two images."""
     family, style = _font(ctx)
     mod = projects.create(SAMPLE_NAME, "map" if is_map else "asset", _sample_brand(ctx), family, style)
+    mod.palette = palettes.builtin()[0]         # so the Palette step has colours to show
     path = str(tour_picture_path())
     mod.thumb.shot = path
     mod.thumb.crop = Crop((1 - 0.5625) / 2, 0.0, 0.5625, 1.0)
@@ -99,6 +100,7 @@ def sample_youtube(ctx):
     """The YouTube tour's sample: one picture, the placeholder."""
     family, style = _font(ctx)
     yt = youtube.create(SAMPLE_VIDEO, _sample_brand(ctx), family, style)
+    yt.palette = palettes.builtin()[0]
     yt.slot(0).shot = str(tour_picture_path())
     return yt
 
@@ -119,6 +121,13 @@ CANVAS = ("Drag the title and the logo: they snap to the guides. Double-click te
           "scroll to zoom. Your own logo (from Settings) goes where the placeholder is.")
 
 
+def _palette_step(ed) -> Step:
+    return Step("Match colours with a palette",
+                "Choose a popular palette or paste a Color Hunt link, and its colours show up in every colour picker. "
+                "Nothing is recoloured until you press Apply palette, under Style.",
+                lambda: [ed.palette_button])
+
+
 def mods_steps(ed, is_map: bool) -> list[Step]:
     def thumb():
         ed.select(("thumb", ""))
@@ -133,6 +142,7 @@ def mods_steps(ed, is_map: bool) -> list[Step]:
              "Clean, Banner, Framed and Label are starting points. Fonts, colours, outlines and the picture's light "
              "and colour are all here. There's no Save button: everything is saved as you go." + UNDO,
              lambda: [ed.sec_style], lambda: ed.side.ensureWidgetVisible(ed.sec_style)),
+        _palette_step(ed),
         Step("The thumbnail and its images",
              "The thumbnail and up to 10 images are made together. "
              + ("For a map, the first image is the Preview Image. " if is_map else "")
@@ -168,6 +178,7 @@ def youtube_steps(ed) -> list[Step]:
              "Fonts, colours, outlines and the picture's light and colour are all here. Everything is saved as you "
              "go." + UNDO,
              lambda: [ed.sec_style], lambda: ed.side.ensureWidgetVisible(ed.sec_style)),
+        _palette_step(ed),
         Step("See it small, then export",
              "Real size shows the thumbnail as big as it is in YouTube's search results, home page and suggested "
              "videos, with the video length on top. Export checks YouTube's rules and saves it to your YouTube "
@@ -194,6 +205,38 @@ def library_steps(lib) -> list[Step]:
 
 
 # -- "What will you make?" ------------------------------------------------------------
+class Tick(QWidget):
+    """A round check mark, drawn (not a text character) so it's smooth at any screen scale."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.on = False
+        self.setFixedSize(24, 24)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+
+    def set_on(self, on: bool):
+        self.on = on
+        self.update()
+
+    def paintEvent(self, _):
+        colours = QApplication.palette()            # the theme's
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        ring = QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
+        if not self.on:
+            faint = QColor(colours.color(QPalette.PlaceholderText))
+            faint.setAlphaF(0.6)
+            p.setPen(QPen(faint, 1.5))
+            p.drawEllipse(ring)
+            return
+        p.setPen(Qt.NoPen)
+        p.setBrush(colours.color(QPalette.Highlight))
+        p.drawEllipse(ring.adjusted(-0.75, -0.75, 0.75, 0.75))
+        p.setPen(QPen(colours.color(QPalette.HighlightedText), 2.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setBrush(Qt.NoBrush)
+        p.drawPolyline([QPointF(7.4, 12.5), QPointF(10.7, 15.7), QPointF(16.7, 8.9)])
+
+
 class UseCard(QPushButton):
     """A big on/off card: a title, a line about it and a tick."""
 
@@ -212,21 +255,11 @@ class UseCard(QPushButton):
         words.addWidget(head)
         words.addWidget(label(text, muted=True, wrap=True))
         lay.addLayout(words, 1)
-        self.tick = QLabel()
-        self.tick.setObjectName("UseTick")
-        self.tick.setFixedSize(22, 22)
-        self.tick.setAlignment(Qt.AlignCenter)
+        self.tick = Tick()
         lay.addWidget(self.tick, 0, Qt.AlignTop)
         for w in self.findChildren(QLabel):
             w.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        self.toggled.connect(self._sync)
-        self._sync(False)
-
-    def _sync(self, on: bool):
-        self.tick.setText("✓" if on else "")
-        self.tick.setProperty("on", on)
-        self.tick.style().unpolish(self.tick)
-        self.tick.style().polish(self.tick)
+        self.toggled.connect(self.tick.set_on)
 
 
 class WelcomeDialog(QDialog):
@@ -322,9 +355,11 @@ class TourCard(QFrame):
         self.title = QLabel()
         self.title.setObjectName("StepTitle")
         self.title.setStyleSheet("font-size: 12.5pt;")
+        self.title.setWordWrap(True)
         lay.addWidget(self.title)
         self.text = label("", wrap=True)
         lay.addWidget(self.text)
+        lay.addSpacing(6)
         row = QHBoxLayout()
         self.skip = QPushButton("Skip tour")
         self.skip.setObjectName("LinkButton")
@@ -336,6 +371,19 @@ class TourCard(QFrame):
         self.next.setObjectName("Primary")
         row.addWidget(self.next)
         lay.addLayout(row)
+
+    def fit(self):
+        """As tall as its text needs. (Qt alone guesses a wrapped label's height, and cut long steps off.)"""
+        lay = self.layout()
+        m = lay.contentsMargins()
+        for lb in (self.title, self.text):
+            lb.ensurePolished()
+            lb.setMinimumHeight(0)              # heightForWidth never goes below it: the last step's height
+            edges = self.width() - self.contentsRect().width()      # the card's own border
+            lb.setFixedHeight(lb.heightForWidth(self.width() - edges - m.left() - m.right()))
+        lay.invalidate()
+        lay.activate()
+        self.resize(self.width(), lay.sizeHint().height())
 
 
 class Tour(QObject):
@@ -410,7 +458,7 @@ class Tour(QObject):
         self.shade.raise_()
         self.shade.update()
         c, t, area = self.card, self.shade.target, self.host.rect()
-        c.adjustSize()
+        c.fit()
         gap = 18
         spots = [QPoint(t.left() - c.width() - gap, t.top()),            # left of it
                  QPoint(t.left(), t.bottom() + gap),                     # below

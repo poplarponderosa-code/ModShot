@@ -150,9 +150,6 @@ QPushButton#UseCard {{ background: {c['card']}; border: 1px solid {c['border']};
     padding: 0; text-align: left; }}
 QPushButton#UseCard:hover {{ border-color: {c['accent']}; }}
 QPushButton#UseCard:checked {{ background: {c['accent_soft']}; border: 2px solid {c['accent']}; font-weight: normal; }}
-QLabel#UseTick {{ border: 1.5px solid {c['off']}; border-radius: 11px; color: {c['accent_text']};
-    font-weight: 700; }}
-QLabel#UseTick[on="true"] {{ background: {c['accent']}; border-color: {c['accent']}; }}
 QLabel#StepSummary {{ color: {c['muted']}; font-size: 9pt; }}
 QLabel#Badge {{ background: {c['accent_soft']}; color: {c['accent']}; border-radius: 13px;
     font-weight: 700; min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; }}
