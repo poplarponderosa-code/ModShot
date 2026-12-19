@@ -8,7 +8,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QComboBox, QWidget
 
 from ..core import layout as shared
-from ..core import projects, split, styles, youtube
+from ..core import projects, reference, split, styles, youtube
 from ..core.model import PREVIEW_ASPECT, YOUTUBE, Layout
 from ..core.render import render_split
 from .editor import ModEditor
@@ -17,6 +17,7 @@ from .real_size import YOUTUBE_PLACES
 from .widgets import ColorButton, Segmented, SliderRow, SwitchRow, label, pil_to_qimage
 
 NAME_PLACEHOLDER = "e.g. Building a harbour"
+LINE_UP = "Line up in game…"
 
 
 class TitleStyleCombo(QComboBox):
@@ -76,6 +77,9 @@ class SplitSection(Section):
         self.hint = label("Click an empty part of the image to pick its screenshot. Drag a picture to move it; "
                           "scroll to zoom.", muted=True, wrap=True)
         self.add(self.hint)
+        self.waiting = label("", wrap=True)
+        self.waiting.hide()
+        self.add(self.waiting)
 
     def load(self):
         s = self.ed.mod.split
@@ -110,6 +114,7 @@ class SplitSection(Section):
 
 
 class YouTubeEditor(ModEditor):
+    lineUpRequested = Signal(int)       # the empty picture to line up in the game (lineup.py)
     BACK, BACK_TIP = "YouTube", "Back to your YouTube thumbnails (everything is saved)"
     PLACEHOLDER = NAME_PLACEHOLDER
     EXPORT_TIP = "Save the thumbnail to your YouTube folder"
@@ -149,6 +154,7 @@ class YouTubeEditor(ModEditor):
         self.layers_shown = True
         super().open(yt, sample)
         self._guides_changed()
+        self.show_waiting(self.ctx.settings.lineup)
 
     def shot_designs(self) -> list[tuple]:
         """Only a thumbnail made of one picture matches what a shot's layout file can hold."""
@@ -180,8 +186,25 @@ class YouTubeEditor(ModEditor):
 
     def _click_slot(self, x, y):
         pic = self.current_picture()
-        if pic is not None and (not pic.shot or not Path(pic.shot).is_file()):
-            self.change_shot()
+        if pic is not None and reference.is_empty(pic):
+            if self.canvas.on_note_button(x, y):
+                self.lineUpRequested.emit(self.slot_index())
+            else:
+                self.change_shot()
+
+    def fill_slot(self, index: int, path: str):
+        """A shot lined up in the game goes into its place, as one undo step."""
+        reference.fill(self.mod, index, path)
+        self._ensure_sources()
+        self.select(("slot", str(index)))
+        self.structure_edited()
+
+    def show_waiting(self, waiting: dict):
+        """Which picture is waiting for a shot from the game, if it's one of this thumbnail's."""
+        here = bool(waiting) and self.mod is not None and waiting.get("project") == self.mod.id
+        if here:
+            self.sec_split.waiting.setText(f"Waiting for a shot from the game for picture {waiting['slot'] + 1}.")
+        self.sec_split.waiting.setVisible(here)
 
     def split_edited(self):
         """Another split: the pictures keep their order; ones that no longer show are kept for later."""
@@ -313,7 +336,8 @@ class YouTubeEditor(ModEditor):
         layout = yt.layout if self.layers_shown else Layout()
         img, hits = render_split(yt.split, pictures, sources, layout, w, h, self.render_ctx(),
                                  fast=self._dragging)
-        self.canvas.set_slots(area, notes, yt.split.line_width)
+        button = LINE_UP if any(p.shot and s is not None for p, s in zip(pictures, sources)) else ""
+        self.canvas.set_slots(area, notes, yt.split.line_width, button)
         self.canvas.set_image(pil_to_qimage(img), hits)
         self.canvas.set_spot(self.spot_point())
         if self.sec_layers.isVisible():

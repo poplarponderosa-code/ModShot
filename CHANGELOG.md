@@ -44,6 +44,10 @@ Phase 4, polish:
 - **The loading screen** blur is smooth and a little lighter, so the picture behind it still reads.
 - **After exporting**, "Show files" opens File Explorer with the new files selected, and replaced files get today's dates, so sorting by date shows them first.
 
+Phase 5, split shots in the game (needs a Photo Mode Overlay version with the Reference image row):
+- **Line up in game…** on an empty part of a split YouTube thumbnail writes a reference image: the thumbnail so far, with that part see-through. Photo Mode Overlay shows it over the game view, so you can line up the next shot through the gap.
+- **When you come back** to ModShot after capturing, it asks whether to use the new shot (or which one, if you took several). The shot lands exactly where you lined it up, you can still move and zoom it, and Ctrl+Z undoes it. Then it offers to line up the next picture.
+
 ## 1.9.0
 Works with Video Thumbnail Overlay 0.3.0.
 - **Shots without a layout file** (the mod's "Save layout file for ModShot" switched off) now show on the YouTube tab, marked "no layout yet". They open with no layers, and **Save layout** creates the file. They also show in the PDX pickers and are no longer flagged as orphans in Screenshot Manager. If the layout file arrives just after the shot and you haven't edited it, ModShot reopens the shot with its layers.

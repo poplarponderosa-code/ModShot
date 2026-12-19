@@ -115,6 +115,7 @@ class Canvas(QWidget):
         self._blurred: tuple[int, QImage] | None = None       # (image key, blurred copy) for the loading screen
         self._area: list | None = None                       # outline of the slot being edited
         self._notes: list[tuple[float, float, float, str]] = []      # x, y, width, text in empty slots
+        self._note_button = ""              # a button under those notes
         self._line = 0.0
         self._pointer = QPointF()
 
@@ -170,11 +171,26 @@ class Canvas(QWidget):
             self._blurred = key, pil_to_qimage(soft).scaled(w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         return self._blurred[1]
 
-    def set_slots(self, area: list | None, notes: list, line: float = 0.0):
-        """The slot being edited (a polygon), what to say in slots with no picture, and the
-        dividing lines' thickness (the outline stays clear of them)."""
-        self._area, self._notes, self._line = area, notes, line
+    def set_slots(self, area: list | None, notes: list, line: float = 0.0, button: str = ""):
+        """The slot being edited (a polygon), what to say in slots with no picture, the
+        dividing lines' thickness (the outline stays clear of them) and a button for each note."""
+        self._area, self._notes, self._line, self._note_button = area, notes, line, button
         self.update()
+
+    def note_button_rect(self, note) -> QRectF:
+        """Where an empty slot's button is drawn (empty when there's none)."""
+        if not self._note_button:
+            return QRectF()
+        x, y, w, text = note
+        c, room = self._at(x, y), w * self.image_rect().width() - 12
+        fm = QFontMetrics(self.font())
+        th = fm.boundingRect(QRect(0, 0, max(20, int(room - 8)), 80), Qt.TextWordWrap, text).height()
+        bw = min(room, fm.horizontalAdvance(self._note_button) + 24)
+        lines = 1 if bw < room else 2               # a narrow strip: two lines
+        return QRectF(c.x() - bw / 2, c.y() + 2 + th + 10, bw, fm.height() * lines + 14)
+
+    def on_note_button(self, x: float, y: float) -> bool:
+        return any(self.note_button_rect(n).contains(self._at(x, y)) for n in self._notes)
 
     def _at(self, x: float, y: float) -> QPointF:
         r = self.image_rect()
@@ -415,6 +431,7 @@ class Canvas(QWidget):
         self._paint_zone(p, r)
         self._paint_where(p, r)
         self._paint_guides(p, r)
+        self._paint_note_buttons(p)
         if self._area:
             p.setBrush(Qt.NoBrush)
             p.setPen(QPen(self._accent, 2))
@@ -511,6 +528,17 @@ class Canvas(QWidget):
             p.drawLine(c + QPointF(-11, -18), c + QPointF(11, -18))
             p.drawLine(c + QPointF(0, -29), c + QPointF(0, -7))
             p.drawText(QRectF(c.x() - half, c.y() + 2, half * 2, 80), Qt.AlignHCenter | Qt.TextWordWrap, text)
+
+    def _paint_note_buttons(self, p: QPainter):
+        p.setFont(self.font())
+        for note in self._notes:
+            b = self.note_button_rect(note)
+            if not b.isEmpty():
+                p.setPen(QPen(QColor(255, 255, 255, 70), 1))
+                p.setBrush(QColor(20, 23, 27))
+                p.drawRoundedRect(b.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7)
+                p.setPen(QColor("#eceef1"))
+                p.drawText(b.adjusted(4, 0, -4, 0), Qt.AlignCenter | Qt.TextWordWrap, self._note_button)
 
     def _paint_zone(self, p: QPainter, r: QRectF):
         """YouTube's video length badge, like Photo Mode Overlay's (shared formats doc)."""
@@ -636,6 +664,10 @@ class Canvas(QWidget):
         x, y = self._to_rel(e.position())
         self.setFocus()
         self._pointer = e.position()
+        if self.on_note_button(x, y):           # it's on top of any text or image there
+            self.select(None)
+            self._start_pan(e.position(), x, y)
+            return
         handle = self._handle_at(e.position())
         if handle is not None:
             self._grab_handle(handle, e.position())
@@ -654,10 +686,13 @@ class Canvas(QWidget):
             self.setCursor(Qt.ClosedHandCursor)
             self.layerGrabbed.emit()
         elif not hit:
-            self._drag = ("pan", e.position())
-            self._pressed = e.position()
-            self.setCursor(Qt.SizeAllCursor)
-            self.pictureGrabbed.emit(x, y)
+            self._start_pan(e.position(), x, y)
+
+    def _start_pan(self, pos: QPointF, x: float, y: float):
+        self._drag = ("pan", pos)
+        self._pressed = pos
+        self.setCursor(Qt.SizeAllCursor)
+        self.pictureGrabbed.emit(x, y)
 
     def mouseDoubleClickEvent(self, e):
         """On text: edit it. Anywhere else it's two clicks."""
@@ -708,6 +743,11 @@ class Canvas(QWidget):
         x, y = self._to_rel(e.position())
         self._pointer = e.position()
         if not self._drag:
+            if self.on_note_button(x, y):
+                self._hover = None
+                self.setCursor(Qt.PointingHandCursor)
+                self.update()
+                return
             handle = self._handle_at(e.position())
             if handle is not None:
                 self._hover = None

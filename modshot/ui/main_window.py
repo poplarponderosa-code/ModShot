@@ -148,6 +148,9 @@ class MainWindow(QMainWindow):
         self.stack.currentChanged.connect(self._sync_tabs)
         self._sync_tabs()
 
+        from .lineup import LineUp
+        self.lineup = LineUp(self)
+
     def _sync_tabs(self, *_):
         now = self.stack.currentWidget()
         tab = ("library" if now is self.library else
@@ -217,6 +220,7 @@ class MainWindow(QMainWindow):
                     failed=lambda msg: QMessageBox.warning(self, "ModShot", f"Couldn't make the shot:\n{msg}"))
 
     def _shot_made(self, png: str, fmt: str):
+        self.lineup.ignore(Path(png).name)
         if fmt == YOUTUBE:
             self.open_youtube_shot(png)
         else:

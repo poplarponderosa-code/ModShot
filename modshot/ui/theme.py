@@ -130,6 +130,9 @@ QToolButton#IconTool:checked {{ background: {c['accent_soft']}; border-color: {c
 QToolButton#ThumbTile {{ background: transparent; border: none; border-radius: 6px; padding: 0; }}
 QToolButton#ThumbTile:hover {{ background: {c['hover']}; }}
 QToolButton#ThumbTile:checked {{ background: {c['accent_soft']}; }}
+QToolButton#ShotTile {{ background: transparent; border: 3px solid transparent; border-radius: 8px; padding: 0; }}
+QToolButton#ShotTile:hover {{ background: {c['hover']}; }}
+QToolButton#ShotTile:checked {{ border-color: {c['accent']}; }}
 QSpinBox#PosBox {{ padding: 4px 6px; }}
 QComboBox {{ combobox-popup: 0; }}
 

@@ -550,6 +550,13 @@ def render_split(split: Split, pictures: list, sources: list, layout: Layout, ou
             ImageDraw.Draw(big).polygon([((x * out_w - x0) * k, (y * out_h - y0) * k) for x, y in area], fill=255)
             mask = big.resize(img.size, Image.LANCZOS)
         base.paste(img, (x0, y0), mask)
+    draw_split_lines(base, split, _rgb(split.line_color))
+    return _compose(base, layout, ctx, None)
+
+
+def draw_split_lines(base: Image.Image, split: Split, colour) -> None:
+    """The dividing lines, in `colour` (a number on a mask)."""
+    out_w, out_h = base.size
     width = split.line_width * out_h
     if width >= 0.5:
         for (ax, ay), (bx, by) in splits.lines(split):
@@ -564,16 +571,15 @@ def render_split(split: Split, pictures: list, sources: list, layout: Layout, ou
                                              ((tx * out_w + half) * k, ty * out_h * k),
                                              ((ux * out_w + half) * k, uy * out_h * k),
                                              ((ux * out_w - half) * k, uy * out_h * k)], fill=255)
-                base.paste(_rgb(split.line_color), (0, 0), big.resize((out_w, out_h), Image.LANCZOS))
+                base.paste(colour, (0, 0), big.resize((out_w, out_h), Image.LANCZOS))
                 continue
             w = max(1, int(round(width)))
             if ax == bx:
                 x = int(round(ax * out_w - w / 2))
-                base.paste(_rgb(split.line_color), (x, 0, x + w, out_h))
+                base.paste(colour, (x, 0, x + w, out_h))
             else:
                 y = int(round(ay * out_h - w / 2))
-                base.paste(_rgb(split.line_color), (0, y, out_w, y + w))
-    return _compose(base, layout, ctx, None)
+                base.paste(colour, (0, y, out_w, y + w))
 
 
 def render(source: Image.Image, crop: Crop, layout: Layout, out_w: int, out_h: int, ctx: RenderContext,
