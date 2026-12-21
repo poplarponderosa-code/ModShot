@@ -27,7 +27,7 @@ Phase 3, YouTube mode and shared formats:
 - **Shapes:** curved arrow, straight arrow, circle, underline and map pin, in any colour, with flip, rotation and an outline. **Spotlight** darkens the picture around a point you drag onto your subject. **A colour for each line** of a text, with a button per line that says which words it colours.
 - **Handles on the canvas:** drag a corner of the selected text or image to resize it (Shift resizes from the middle), or the round handle to turn it in 5° steps (Shift for any angle). **Double-click text to edit it** right there. Typing into a title that shows the mod's or thumbnail's name turns "Show the name" off for that text and keeps what you typed: the name itself only changes in the name field. Letter and line spacing have reset buttons.
 - **Even spacing from the edges:** with margins on, dragging also snaps to a margin with the same number of pixels on every side (dashed lines while you drag), besides the green percentage lines. Distances and X / Y for text are measured from the visible letters.
-- **Edits stay with the shot:** when you close or export, changes to a shot's own design are saved in its layout file (format version 2), so they're there the next time you open it. A design made in the game is only replaced by edits that started from it, and split thumbnails never change a shot's file.
+- **Edits stay with the shot:** when you close or export, changes to a shot's own design are saved in its layout file (format version 2; made if the shot has none, since Photo Mode Overlay 2.1.0 only saves one when you use ModShot), so they're there the next time you open it. A design made in the game is only replaced by edits that started from it, and split thumbnails never change a shot's file.
 - **Library** opens YouTube shots in YouTube mode, and **Send to YouTube** (or New shot from this, in the right-click menu) makes a new `Shot_…` capture from any picture. The numbered `YTShot_` names are no longer used for new shots; old ones still open.
 - **Back up / Restore** in Settings: presets, images and ModShot's settings as one zip file. Presets and images from a Photo Mode Overlay backup can be restored too. You see what changes first, and replaced files go to the Recycle Bin. A progress bar shows how far it is, and it carries on if you close Settings.
 - **Fixed:** text boxes and the Settings tabs followed Windows' light or dark setting instead of ModShot's when the two differed.
@@ -44,7 +44,7 @@ Phase 4, polish:
 - **The loading screen** blur is smooth and a little lighter, so the picture behind it still reads.
 - **After exporting**, "Show files" opens File Explorer with the new files selected, and replaced files get today's dates, so sorting by date shows them first.
 
-Phase 5, split shots in the game (needs a Photo Mode Overlay version with the Reference image row):
+Phase 5, split shots in the game (needs Photo Mode Overlay 2.1.0 or later, which has the Reference image row):
 - **Line up in game…** on an empty part of a split YouTube thumbnail writes a reference image: the thumbnail so far, with that part see-through. Photo Mode Overlay shows it over the game view, so you can line up the next shot through the gap.
 - **When you come back** to ModShot after capturing, it asks whether to use the new shot (or which one, if you took several). The shot lands exactly where you lined it up, you can still move and zoom it, and Ctrl+Z undoes it. Then it offers to line up the next picture.
 

@@ -26,6 +26,7 @@ STEPS = ("1. In the game's photo mode, open Photo Mode Overlay and choose YouTub
          "2. Under Overlays, switch on Reference image.\n"
          "3. Line the view up through the gap and capture.\n"
          "4. Come back here. ModShot asks before it uses the shot.")
+NEEDS_PMO = "Needs Photo Mode Overlay 2.1.0 or later. Older versions have no Reference image row."
 
 
 def _tiles(paths, crop, w, h):
@@ -185,12 +186,13 @@ class LineUp(QObject):
         self.win.toast.hide()
         tips = self.ctx.settings.tips_seen
         if LINE_UP in tips:
-            self.win._say(f"The reference image for picture {index + 1} is ready. Switch to the game to line it up.")
+            self.win._say(f"The reference image for picture {index + 1} is ready. Switch to the game to line it up "
+                      f"(Photo Mode Overlay 2.1.0 or later).")
         else:
             self.win._seen(LINE_UP)
             box = QMessageBox(QMessageBox.Information, "ModShot", f"Picture {index + 1} is ready to line up",
                               QMessageBox.Ok, self.win)
-            box.setInformativeText(STEPS + "\n\nNo Reference image row? Photo Mode Overlay needs an update.")
+            box.setInformativeText(STEPS + "\n\n" + NEEDS_PMO)
             box.exec()
         self.busy = False
 

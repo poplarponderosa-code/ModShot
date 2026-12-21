@@ -84,7 +84,7 @@ Start with **New Mod** and a **Map / Asset** switch. The switch only changes def
 
 ## Shared with Photo Mode Overlay
 
-- **Same file names:** `Shot_<Format>_<Name>_<YYYY-MM-DD>_<HHMMSS>` and a versioned layout file (`format_version` 2). An older app shows "update needed" and leaves the file alone.
+- **Same file names:** `Shot_<Format>_<Name>_<YYYY-MM-DD>_<HHMMSS>` and, when PMO saves one, a versioned layout file (`format_version` 2). From Photo Mode Overlay 2.1.0, layout files are off unless the player uses ModShot, so a shot may be the PNG alone. An older app shows "update needed" and leaves the file alone.
 - **Shared folder** for presets and settings, with **Back up / Restore** as a single file.
 - **Same terms** in both tools: Mod, Thumb, Preview, YouTube.
 - **Either can be built first**, as long as both follow the shared formats and each works on its own.
@@ -98,7 +98,7 @@ Start with **New Mod** and a **Map / Asset** switch. The switch only changes def
 2. **Phase 2 — Library:** reading the Screenshots folder, Import, opening shots in the right mode, marking shots as used, plus whichever Screenshot Manager tools stay.
 3. **Phase 3 — YouTube mode and shared formats:** YouTube mode, "Use title style from…", `Shot_` names, layout `format_version` 2, the Photo Mode Overlay folders, shapes, spotlight and split layouts (see Phase 3 additions), Back up / Restore.
 4. **Phase 4 — Polish:** real-size preview, "where it appears", export checks, onboarding.
-5. **Phase 5 — Split shots in the game (later, with Photo Mode Overlay):** ModShot exports a half-finished split thumbnail as a full-size **reference image**: the filled slots as they'll look, and the empty slot transparent. Photo Mode Overlay shows that image over the game view, filling the screen, so you line up the next shot through the empty slot. The capture is saved as a normal full-frame shot, and ModShot drops it into the slot in the same place it was lined up. PMO only needs a "show a reference image" overlay with an opacity setting, hidden when capturing. Needs agreeing with PMO before it's built.
+5. **Phase 5 — Split shots in the game (later, with Photo Mode Overlay):** ModShot exports a half-finished split thumbnail as a full-size **reference image**: the filled slots as they'll look, and the empty slot transparent. Photo Mode Overlay shows that image over the game view, filling the screen, so you line up the next shot through the empty slot. The capture is saved as a normal full-frame shot, and ModShot drops it into the slot in the same place it was lined up. PMO only needs a "show a reference image" overlay with an opacity setting, hidden when capturing. Agreed with PMO: see Reference image in `docs/SHARED-FORMATS.md`. Needs Photo Mode Overlay 2.1.0 or later.
 
 **Phase 1 details (decided)**
 
@@ -152,7 +152,7 @@ Each phase ends with a build to try on Windows before the next starts.
 - [x] **Replacing files:** exporting again replaces the same file name. The old file goes to the Recycle Bin, and a short message that fades says it was replaced and can be restored from the Recycle Bin.
 - [x] **Library tools:** backup and Move to Recycle Bin stay, in one side panel. "Clean up by rule" is replaced by filters (Used, Older than 30 days, Not a shot). Library shows exports too (a filter hides them) and can back them up and recycle them.
 - [x] **"Marked as used":** a small list of file names in ModShot's own settings folder. Each Library scan removes names whose screenshot is gone, so it cleans itself up. Screenshots are never changed.
-- [x] **Who saves the layout:** ModShot saves your edits back into the shot's own `.json` (keeping unknown fields), so edits stay with the shot. The mod only writes that file once, at capture.
+- [x] **Who saves the layout:** ModShot saves your edits back into the shot's own `.json` (keeping unknown fields), so edits stay with the shot. The mod writes that file at most once, at capture (only when its layout files are on); if a shot has none, ModShot makes it when it first saves edits.
 - [x] **Where exports go:** no per-mod folders. The PDX thumbnail, Preview Image and Screenshots go to the CS2 Screenshots folder as `Thumbnail_<Name>.png`, `Preview_<Name>.jpg` (maps only) and `Screenshot_<Name>_01.jpg` onward, ready to pick when publishing in the editor. YouTube thumbnails go to a folder set in Settings, as `YouTube_<Name>.png`.
 - [x] **Update banner:** the 2.0 release notes say "2.0 starts fresh: presets and settings from 1.x don't carry over."
 - [x] **Old files:** existing `YTShot_` shots stay readable as format-1 layouts in both apps (shared doc).

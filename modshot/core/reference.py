@@ -1,8 +1,9 @@
 """The reference image for lining up the next shot of a split thumbnail in the game.
 
 ModShot writes it, Photo Mode Overlay shows it over the game view: the thumbnail so far,
-with the picture being shot see-through (docs/PHASE-5-PROPOSAL.md). There is only ever
-one, `Reference\\reference.png` in the shared data folder.
+with the picture being shot see-through (Reference image in docs/SHARED-FORMATS.md; Photo
+Mode Overlay 2.1.0 or later). There is only ever one, `Reference\\reference.png` in the
+shared data folder.
 """
 from __future__ import annotations
 
