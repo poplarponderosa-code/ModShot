@@ -65,8 +65,8 @@ This runs the tests, builds `dist\ModShot\ModShot.exe` with PyInstaller, and if 
 | What | Where |
 | --- | --- |
 | Settings, saved images | `%APPDATA%\ModShot` |
-| Shared folder locations (with the mod) | `%USERPROFILE%\AppData\LocalLow\Colossal Order\Cities Skylines II\ModsData\Video Thumbnail Overlay\locations.json` |
-| Shared presets and images (default) | `Documents\Video Thumbnail Overlay` |
+| Shared folder locations (with the mod) | `%USERPROFILE%\AppData\LocalLow\Colossal Order\Cities Skylines II\ModsData\Photo Mode Overlay\locations.json` |
+| Shared presets and images (default) | `Documents\Photo Mode Overlay` |
 | Gallery and font cache | `%LOCALAPPDATA%\ModShot\cache` |
 | CS2 screenshots (default) | `%USERPROFILE%\AppData\LocalLow\Colossal Order\Cities Skylines II\Screenshots` |
 
