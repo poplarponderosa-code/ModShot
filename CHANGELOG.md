@@ -1,9 +1,9 @@
 # Changelog
 
-## 2.0.0 (in progress, not released)
-2.0 starts fresh: presets and settings from 1.x don't carry over.
+## 2.0.0 (2026-12-21)
+A new ModShot, made together with Photo Mode Overlay (the mod that was Video Thumbnail Overlay). 2.0 starts fresh: presets and settings from 1.x don't carry over.
 
-Phase 1, brand kit and Mod mode (phase builds are for testing only and are never published as releases):
+Brand kit and Mod mode:
 - **One editor for each mod.** New Mod (Map or Asset) makes the PDX Mods thumbnail (1:1) and up to 10 images (16:9) together. For a map, the first image is the **Preview Image** (shown in the new-game menu) and the rest are **Screenshots**; for an asset, every image is a Screenshot. Drag tiles to reorder (for a map, the first becomes the Preview Image) and add several shots at once, numbered in the order you pick them (Photo Mode Overlay's rough previews and cropped copies stay with their shot and aren't listed). The Add images window has List (name and date, sortable), Small, Medium and Large views with readable names, and says how many more images you can select. Delete takes the selected image out of the mod; Ctrl+Z brings it back. Until the thumbnail has a screenshot, its box is a + to pick one. Each image is Branded, Caption or Plain; Brand all applies branding to every one.
 - **Brand kit:** your logo (white outline by default), body font, caption style and usual colours, set once in first-run setup and Settings. Each mod has its own title font and an optional palette.
 - **Styles:** Clean, Banner, Framed and Label, or Custom (a blank base); adjust anything after picking and save it as a new style (shared with Photo Mode Overlay).
@@ -13,14 +13,14 @@ Phase 1, brand kit and Mod mode (phase builds are for testing only and are never
 - **Easier controls:** a click anywhere on a dropdown opens it; the mouse wheel never changes a slider, number or dropdown you scroll past; one set of line icons; tooltips on everything that needs one; a light/dark switch next to Settings.
 - Uses the Photo Mode Overlay shared folders.
 
-Phase 2, Library:
+Library:
 - **Library** shows the game's Screenshots folder, sorted by the format in each shot's name: Thumb, Preview, YouTube, Other (not taken with Photo Mode Overlay), Imports, Exports and Used. A shot's layout, rough preview, cropped copy and game ID file stay with it. An Older than 30 days filter, a Hide exports switch, and the same List, Small, Medium and Large views as Add images. New captures appear by themselves.
 - **Use this shot** puts it in a mod: as the thumbnail or as one of the images, in a new mod or one you already have. The shot's crop, text and images come with it; they never replace a design you already have unless you switch that on, and Ctrl+Z undoes it.
 - **Used marks:** exporting a mod marks its screenshots as used (you can also mark them yourself). The list is kept by ModShot; screenshots are never changed.
 - **Import** copies other images (PNG, JPG or WebP) into the Screenshots folder without overwriting anything.
 - **Back up** and **Move to Recycle Bin** in the side panel work on whole shots. Before recycling, ModShot says which mods use the shot.
 
-Phase 3, YouTube mode and shared formats:
+YouTube mode and shared formats:
 - **YouTube** has its own tab: a thumbnail in its own session, starting from your brand kit. **Use title style from…** borrows a mod's name and title font. It shows where YouTube puts the video's length, and a switch hides the text and images for a moment.
 - **Several pictures in one thumbnail:** Single, Split in two (straight or slanted), Strips (3, 4 or 5) or Grid (2 × 2), with one colour and thickness for the dividing lines. Click an empty part to pick its screenshot, drag to move a picture, scroll to zoom.
 - **YouTube export:** YouTube_<Name>.png (or JPG) at the original size, 1080p, 1440p or 2160p, into a YouTube folder you choose once. The old file goes to the Recycle Bin. ModShot warns when a file is over YouTube's 50 MB.
@@ -32,7 +32,7 @@ Phase 3, YouTube mode and shared formats:
 - **Back up / Restore** in Settings: presets, images and ModShot's settings as one zip file. Presets and images from a Photo Mode Overlay backup can be restored too. You see what changes first, and replaced files go to the Recycle Bin. A progress bar shows how far it is, and it carries on if you close Settings.
 - **Fixed:** text boxes and the Settings tabs followed Windows' light or dark setting instead of ModShot's when the two differed.
 
-Phase 4, polish:
+Polish:
 - **Real size:** a button above the canvas shows the thumbnail as big as people see it: 218 px in the Paradox Mods list (measured on the site at 1920 px wide; you can change it), or YouTube's search results, home page and suggested videos, with the video's length on it.
 - **Where it appears (maps):** the PDX Mods badge on the thumbnail, where it sits in the game's Select Map list (on by default), and the loading screen over a heavily blurred Preview Image, with the game's logo and tip box (off by default). Both have a switch above the canvas and are never in the exported images.
 - **Checks before export:** the export window lists what meets Paradox Mods' or YouTube's rules and what may look wrong: text or images under the PDX badge or the video's length, cut off at an edge, too small to read at real size, or a picture enlarged past its screenshot's own size. A missing screenshot stops the export until it's fixed.
@@ -44,7 +44,7 @@ Phase 4, polish:
 - **The loading screen** blur is smooth and a little lighter, so the picture behind it still reads.
 - **After exporting**, "Show files" opens File Explorer with the new files selected, and replaced files get today's dates, so sorting by date shows them first.
 
-Phase 5, split shots in the game (needs Photo Mode Overlay 2.1.0 or later, which has the Reference image row):
+Split shots in the game (needs Photo Mode Overlay 2.1.0 or later, which has the Reference image row):
 - **Line up in game…** on an empty part of a split YouTube thumbnail writes a reference image: the thumbnail so far, with that part see-through. Photo Mode Overlay shows it over the game view, so you can line up the next shot through the gap.
 - **When you come back** to ModShot after capturing, it asks whether to use the new shot (or which one, if you took several). The shot lands exactly where you lined it up, you can still move and zoom it, and Ctrl+Z undoes it. Then it offers to line up the next picture.
 

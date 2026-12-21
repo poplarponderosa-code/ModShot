@@ -1,46 +1,38 @@
 # ModShot
 
-**Thumbnail & preview maker for Cities: Skylines II creators.**
+**Thumbnails, preview images and YouTube thumbnails for Cities: Skylines II creators.**
 
-ModShot is a free Windows app that turns your in-game screenshots into polished thumbnails for Paradox Mods. Pick a screenshot, crop it to a square, add your logo and other images, text, banners and a border, then export a 1024 × 1024 JPG under 2 MB in one click.
+ModShot is a free Windows app that turns your in-game screenshots into finished images: the Paradox Mods thumbnail and preview images for your mods, and thumbnails for your YouTube videos. It works on its own, and works best with the **Photo Mode Overlay** mod, which frames shots in the game and shares its folders, styles and images with ModShot.
 
-> Version 1.8 includes all four tabs: **PDX Thumbnail**, **PDX Preview**, **YouTube** (with the Video Thumbnail Overlay mod) and **Screenshot Manager**.
+## What it does
 
-## Features
+- **One editor per mod.** New Mod (Map or Asset) makes the 1:1 Paradox Mods thumbnail and up to 10 16:9 images together: the Preview Image and Screenshots for a map, Screenshots for an asset. Each image is Branded, Caption or Plain.
+- **Your brand kit.** Your logo, body font, caption style and usual colours, set once. Each mod has its own title font and an optional palette (50 Color Hunt palettes, or paste a link).
+- **Styles.** Clean, Banner, Framed and Label to start from; adjust anything and save your own, shared with Photo Mode Overlay.
+- **Text, images and shapes.** Any Windows font, outline, shadow, banners, letter spacing, a colour for each line. Your logo and other images. Arrows, circle, underline and map pin. Drag, resize and rotate on the canvas, with guides, margins and snapping.
+- **The picture.** Crop by dragging and scrolling. Picture boost, brightness, contrast, saturation and a spotlight that darkens the edges around your subject.
+- **YouTube thumbnails.** A tab of their own: one picture, or two side by side, strips or a 2 × 2 grid, with the video's length shown where YouTube puts it. Export at the original size, 1080p, 1440p or 2160p.
+- **Line up split shots in the game.** For a split YouTube thumbnail, ModShot writes a reference image that Photo Mode Overlay shows over the game, so you can frame the next shot through the gap. Back in ModShot, the new shot drops into place. Needs Photo Mode Overlay 2.1.0 or later.
+- **See it at real size.** The thumbnail as big as it appears on Paradox Mods and YouTube, where the PDX badge and loading screen cover it, and checks before export (text under the badge, cut off, too small to read, over the size limit).
+- **Library.** Your Screenshots folder sorted by format (Thumb, Preview, YouTube, Other, Imports, Exports, Used), with import, back up and Move to Recycle Bin.
+- **No save dialogs.** Files are named for you: `Thumbnail_<Name>.png`, `Preview_<Name>.jpg` and `Screenshot_<Name>_01.jpg` onward in the Screenshots folder, `YouTube_<Name>.png` in your YouTube folder. Exporting again sends the old files to the Recycle Bin.
+- **Autosave and undo** for everything. Light and dark mode. A short tour on first start.
+- **Back up / Restore** your styles, images and settings as one file.
 
-- **Finds your screenshots.** Opens the newest CS2 screenshot on startup. You can browse in list or gallery view, sorted by date or name. Your own exports are hidden by default.
-- **Square crop.** Drag to move the image and scroll to zoom. The frame is always fully covered.
-- **Images.** Save your logos and other graphics once, then place them with a 9-point grid or by dragging. Each image gets an optional outline (white by default) and its own size. Add as many as you like, such as a partner or region-pack logo.
-- **Text.** Use any font installed on Windows, with live previews. Several lines per layer, left/center/right alignment, line spacing and rotation (5° snapping, Shift for free). Set size and colour, drag the text into place and snap it to the center. Add extra lines for a subtitle or credit. Optional outline, drop shadow and a banner you can resize. Banners that touch can join into one shape.
-- **Border.** An optional frame with any thickness, colour and inset, with square or rounded corners.
-- **Paradox-ready export.** 1024 × 1024 JPG at the highest quality that fits under 2 MB. You can also choose PNG, any resolution or any quality for social media, and you'll get a warning if the file is over 2 MB.
-- **Consistent branding.** Your image placement, text effects and border carry over to the next thumbnail. Save named **style profiles** (images, text lines, fonts, effects, border) for each set or brand and switch in one click. A profile can have its own export folder.
-- **Layer order and rotation.** Put any image or text in front of or behind the others, and rotate images too.
-- **Works with Video Thumbnail Overlay.** Shares the screenshots folder and a data folder (Presets, Images) with the companion CS2 mod through a small locations file. Shared images appear in ModShot's image list. Example locations, layout and preset files are in `tests/fixtures`.
-- **Preview packs.** Pick several screenshots, set their order, crop each to 16:9, choose images and title per picture, add captions, and export them all as `Preview_<Name>_1`, `_2`… (1920 × 1080 PNG by default). Numbering continues after existing files unless you choose to replace the set.
-- **YouTube thumbnails.** Captures from the Video Thumbnail Overlay mod show up live. Open one to place its layout with real Windows fonts, adjust it with thirds, safe-margin and timestamp guides, save the layout or a preset, and export `YouTube_<Name>` at the original size or up to 2160p.
-- **Screenshots folder manager.** See every file with storage totals, filter and sort, back up (copy or move, never overwriting) and clean up. Mod captures are grouped and orphans flagged. Deleting only moves files to the Recycle Bin, after a clear confirmation.
-- **Undo, redo and Delete.** Ctrl+Z / Ctrl+Y in every editing tab; select a text box or image and press Delete to remove it.
-- **Move to another PC.** Export your profiles, images and preferences to one .zip and import them elsewhere.
-- **Circle crop.** When adding an image, crop it to a transparent circle right in the app.
-- **Tidy file names.** Files save as `Thumbnail_<Name>.jpg`, then `_2`, `_3`… so nothing is overwritten unless you choose to replace it.
-- Light and dark mode, or follow your Windows setting.
+ModShot never deletes a file: anything it replaces or removes goes to the Windows Recycle Bin, and it asks first.
 
 ## Install
 
-Download `ModShot-Setup-x.y.z.exe` from [Releases](https://github.com/poplarponderosa-code/ModShot/releases) and run it. No admin rights are needed.
+1. Download `ModShot-Setup-2.0.0.exe` from [Releases](https://github.com/poplarponderosa-code/ModShot/releases/latest).
+2. Run it. No admin rights are needed.
 
 The installer isn't code-signed, so Windows may say "Windows protected your PC". Click **More info → Run anyway**.
+
+ModShot 2.0 starts fresh: styles and settings from 1.x don't carry over.
 
 ## Run from source
 
 Requires Python 3.11 or newer on Windows.
-
-```bat
-run.bat
-```
-
-The first run creates a virtual environment and installs PySide6 and Pillow. You can also do it by hand:
 
 ```bat
 python -m venv .venv
@@ -48,39 +40,42 @@ python -m venv .venv
 .venv\Scripts\python -m modshot
 ```
 
-## Update check
-
-ModShot checks this repository's [latest release](https://github.com/poplarponderosa-code/ModShot/releases) at most once a day and only shows a banner with a link to it; it never downloads anything itself. The repository is set in `modshot/core/updates.py` (`GITHUB_REPO`; empty turns the check off). Release tags must be `v` + the version, e.g. `v1.9.0`.
-
 ## Build the installer
 
 ```bat
 build.bat
 ```
 
-This runs the tests, builds `dist\ModShot\ModShot.exe` with PyInstaller, and if [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed, creates `installer\Output\ModShot-Setup-1.7.0.exe`.
+This runs the tests, builds `dist\ModShot\ModShot.exe` with PyInstaller and, if [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed, `installer\Output\ModShot-Setup-<version>.exe`.
+
+## Update check
+
+ModShot checks this repository's [latest release](https://github.com/poplarponderosa-code/ModShot/releases/latest) at most once a day and shows a banner with a link; it never downloads anything itself. The repository is set in `modshot/core/updates.py` (`GITHUB_REPO`; empty turns the check off). Release tags are `v` + the version, e.g. `v2.0.0`.
 
 ## Where things are stored
 
 | What | Where |
 | --- | --- |
-| Settings, saved images | `%APPDATA%\ModShot` |
-| Shared folder locations (with the mod) | `%USERPROFILE%\AppData\LocalLow\Colossal Order\Cities Skylines II\ModsData\Photo Mode Overlay\locations.json` |
-| Shared presets and images (default) | `Documents\Photo Mode Overlay` |
-| Gallery and font cache | `%LOCALAPPDATA%\ModShot\cache` |
+| Settings, mods and YouTube thumbnails | `%APPDATA%\ModShot` |
+| Shared folder locations (with Photo Mode Overlay) | `%USERPROFILE%\AppData\LocalLow\Colossal Order\Cities Skylines II\ModsData\Photo Mode Overlay\locations.json` |
+| Shared styles and images (default) | `Documents\Photo Mode Overlay` |
+| Thumbnail and font cache | `%LOCALAPPDATA%\ModShot\cache` |
 | CS2 screenshots (default) | `%USERPROFILE%\AppData\LocalLow\Colossal Order\Cities Skylines II\Screenshots` |
+
+The files both apps share are described in [docs/SHARED-FORMATS.md](docs/SHARED-FORMATS.md).
 
 ## Project layout
 
 ```
 modshot/
-  core/        no UI code: data model, renderer, fonts, file rules, export (tested)
-  ui/          PySide6 interface: main window, steps, preview, dialogs, themes
-  resources/   app icon
-tests/         python -m unittest discover tests
+  core/        no UI code: data model, renderer, fonts, shared files, export (tested)
+  ui/          PySide6 interface: editors, Library, dialogs, themes
+  resources/   app icon, palettes, the tour's picture
+tests/         python -m pytest -q tests
+docs/          the spec and the shared file formats
 ```
 
-The preview and the exported file are drawn by the same renderer (`core/render.py`), so what you see is what you get.
+The canvas and the exported file are drawn by the same renderer (`core/render.py`), so what you see is what you get.
 
 ## Licence
 

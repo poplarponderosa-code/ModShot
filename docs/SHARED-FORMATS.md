@@ -1,6 +1,6 @@
 # Photo Mode Overlay + ModShot: shared file formats
 
-Nov 30, 2026 · @James
+Nov 30, 2026
 
 ## Overview
 

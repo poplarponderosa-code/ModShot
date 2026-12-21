@@ -1,6 +1,6 @@
 # ModShot 2.0 — Spec
 
-Dec 3, 2026 · @James
+Dec 3, 2026
 
 ## Overview
 

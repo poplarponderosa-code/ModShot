@@ -11,3 +11,6 @@ installer/Output/
 .ruff_cache/
 .pytest_cache/
 *.tmp
+
+# Notes for the AI assistant, kept on this computer only
+CLAUDE.md
